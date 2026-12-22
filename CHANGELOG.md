@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.0.2 — 2026-12-22
+
+### Fixed
+- `automem_link_memories` is now blocked when `writePolicy.mode` is `off`. It used to go through.
+- `automem_update_memory` now scans tags for secrets and personal data, not only content and metadata.
+- README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
+- README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
+- `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.
+
+### Changed
+- Links point to `tea-tools/pi-automem-bridge`.
+
 ### Security
 - **pi's vulnerable transitive dependencies cleared by the SDK bump.** `brace-expansion` 5.0.7 → 5.0.9 (GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895) and `undici` 8.5.0 → 8.9.0 (GHSA-8xcm-r25x-g524, GHSA-4cwx-7wf7-3272, GHSA-m8rv-5g2x-5cg5, GHSA-jr45-8vmc-qm54, GHSA-v3r7-h72x-cjcm), both reachable only through `@earendil-works/pi-coding-agent`. `npm audit` goes from 3 vulnerable packages (2 high, 1 moderate) covering seven advisories to **0 vulnerabilities**.
 

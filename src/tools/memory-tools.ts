@@ -186,6 +186,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
 
       const findings = [
         ...(params.content ? scanForSecrets(params.content) : []),
+        ...(Array.isArray(params.tags) ? scanForSecrets(params.tags.join("\n")) : []),
         ...(params.metadata ? scanForSecrets((() => { try { return JSON.stringify(params.metadata); } catch (_e) { return ""; } })()) : []),
       ];
       if (findings.length > 0) {

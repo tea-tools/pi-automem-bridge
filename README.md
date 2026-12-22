@@ -6,7 +6,7 @@
 
 > **AutoMem is the memory. This bridge ensures pi actually uses it.**
 
-Automatic recall and a secret-scanning, policy-gated write pipeline for [pi](https://github.com/earendil-works/pi) — wired to your AutoMem instance, **local or remote**.
+A [pi](https://github.com/earendil-works/pi) extension that recalls your AutoMem memories automatically, and blocks new ones that contain secrets or personal data. Works with **local or hosted** AutoMem.
 
 ```bash
 pi install npm:pi-automem-bridge
@@ -23,11 +23,12 @@ pi install npm:pi-automem-bridge
 
 ## Why pi-automem-bridge
 
-Plenty of agents can store a memory. Far fewer reach for it when it counts — or check what they're scribbling down. pi-automem-bridge makes pi do both, automatically: startup + per-turn recall injected straight into the prompt, and a secret-scanning, policy-gated write pipeline guarding the door to AutoMem.
+Plenty of agents can store a memory. Far fewer look one up when it counts, or check what they're saving. This extension makes pi do both:
 
-- **Works with any AutoMem setup — local or remote.** Point it at a hosted HTTP endpoint (Railway or self-hosted Docker) *or* a local mcp-automem subprocess — the very same stdio install Claude Desktop and Cursor use. The bridge auto-detects the transport from your `mcp.json` and manages the connection either way: plain HTTP calls, or spawning and supervising the subprocess. Already configured mcp-automem for another tool? It just works — no second endpoint to stand up.
-- **Per-project scoping** — recall limits and filters tuned to the repo or folder you're working in.
-- **Safe by default** — every write is secret- and PII-scanned and policy-gated, your auth token is never sent in the clear, and recalled memory is treated as untrusted data. See [Security & privacy](#security--privacy).
+- **Automatic recall** — memories are added when a session starts and before each turn.
+- **Checks before saving** — new memories are scanned for secrets and personal data, then checked against your write policy and for duplicates.
+- **Local or hosted AutoMem** — connect to a web address (Railway or Docker) or to a local `mcp-automem` process. The extension works out which from your `mcp.json`.
+- **Per-project recall** — optional: map your repos or folders to tags, and recall sticks to that project's memories.
 
 > The storage and the recall/similarity intelligence are [AutoMem](https://github.com/verygoodplugins/automem)'s. This package is the guardrail-and-automation layer that makes them automatic inside pi.
 
@@ -37,9 +38,9 @@ Plenty of agents can store a memory. Far fewer reach for it when it counts — o
 
 Once installed, the bridge connects to AutoMem over whichever transport your `mcp.json` declares — a remote HTTP endpoint or a local subprocess — then hooks into pi's session lifecycle:
 
-- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, runs your startup recall queries, and injects the results — your preferences, working style, and environment — into the system prompt.
+- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, runs your startup recall queries, and adds the results to the system prompt.
 - **Before each turn** it recalls memories relevant to the current task and the detected project, again injected silently.
-- **When the agent writes a memory** the candidate passes through the write pipeline — normalize → secret-scan → policy check → dedupe → confirm or auto-store — so nothing unvetted reaches AutoMem.
+- **When the agent writes a memory** it is tidied, scanned for secrets, checked against your write policy and compared with existing memories. Then it is saved, or pi asks you first.
 - **Relationship tools** let the agent link memories or record corrections with provenance, building a connected graph over time.
 
 Recall display, write policy, and per-project scoping are all configurable — see the [Configuration reference](#configuration-reference).
@@ -48,13 +49,13 @@ Recall display, write policy, and per-project scoping are all configurable — s
 
 ## Before you begin
 
-This bridge connects pi to AutoMem's MCP tools — over a remote HTTP endpoint **or** a local subprocess, whichever you have. You need:
+You need:
 
-1. **[pi](https://github.com/earendil-works/pi)** — the agent this extension runs inside.
+1. **[pi](https://github.com/earendil-works/pi) 0.78.0 or newer.**
 2. **The [AutoMem](https://github.com/verygoodplugins/automem) backend** — the graph-vector store (Railway or self-hosted Docker). This is the storage layer everything else depends on.
 3. **A way to reach AutoMem's MCP tools** — *either* of:
    - a hosted **HTTP endpoint** — the [mcp-automem](https://github.com/verygoodplugins/mcp-automem) sidecar deployed as a service (Railway or Docker), the URL the bridge posts to; or
-   - a local **stdio subprocess** — the same `npx @verygoodplugins/mcp-automem` install the Claude Desktop / Cursor wizard sets up.
+   - a local **stdio subprocess** — `npx @verygoodplugins/mcp-automem`, which pi starts for you.
 
    You only need one. The bridge auto-detects which from your `mcp.json`: a `url` entry → HTTP, a `command` entry → stdio.
 
@@ -76,21 +77,17 @@ https://<your-service-name>.up.railway.app/mcp
 
 Use `https://` and keep the `/mcp` path: `/mcp` is where AutoMem's MCP endpoint lives (the bridge warns if it's missing), and `https://` is effectively mandatory for a remote endpoint since the bridge withholds your token over plaintext `http://`.
 
-Your auth token is in the mcp-automem service → **Variables** → copy the value of `AUTOMEM_API_TOKEN`. You'll store this locally under whatever name you choose (see step 2 of Setup).
+Your token is in the **automem** service → **Variables** → copy the value of `AUTOMEM_API_TOKEN`. You'll store this locally under whatever name you choose (see step 2 of Setup).
 
 **Local Docker**
 
 If you're running the mcp-automem sidecar as a local HTTP server (not the stdio subprocess), check the port in your Docker Compose or mcp-automem config — it varies by setup.
 
-**Already ran the mcp-automem wizard?** If you ran `npx @verygoodplugins/mcp-automem setup` or `install` to configure Claude Desktop, Cursor, or another local agent, that wizard created a stdio subprocess entry in your mcp.json — and the bridge supports that directly. Your existing mcp.json entry works as-is; just point `mcpServerName` at it in step 5 if it isn't named `automem`.
+**Already use AutoMem in Claude or Cursor?** Those apps keep their own settings, and AutoMem's installer doesn't set up pi. You can connect to the same AutoMem server, but you still need to do the setup below.
 
 ---
 
 ## Setup
-
-Four steps to a working install, then optional tuning. The only things you must configure by hand are your auth token and how to reach your AutoMem server — an HTTP URL or a local command — since the package has no way to know your private credentials.
-
-> **Already running mcp-automem locally?** If you set it up for Claude Desktop, Cursor, or another agent with the wizard, your `~/.pi/agent/mcp.json` already has a working `automem` entry with your token baked in. **Install the bridge (step 1) and skip straight to [step 4](#4-reload-pi)** — steps 2–3 only apply when you're configuring a connection by hand (an HTTP endpoint, or a manual stdio entry).
 
 ### 1. Install the package
 
@@ -98,13 +95,13 @@ Four steps to a working install, then optional tuning. The only things you must 
 pi install npm:pi-automem-bridge
 ```
 
-The extension registers itself with pi immediately. Recall and memory features remain in offline mode until you complete the remaining steps.
+The extension registers itself with pi immediately. Until you finish the steps below, AutoMem shows as offline and pi works as normal.
 
-### 2. Set your auth token as an environment variable — *required (manual setups)*
+### 2. Set your token as an environment variable
 
 Keep your AutoMem token in an environment variable and reference it from `mcp.json` rather than pasting it in plain text. The bridge resolves `${VAR}` references in **both** transports — the HTTP `headers` block *and* the stdio `env` block — so one env var works either way.
 
-Railway users: copy the value of `AUTOMEM_API_TOKEN` from your mcp-automem service Variables. You'll store it locally under a name of your choosing — `AUTOMEM_TOKEN` is used in the examples below, but any name works as long as you use the same name in step 3.
+The examples below call it `AUTOMEM_TOKEN`. Any name works, as long as you use the same one in step 3.
 
 **Windows (PowerShell):**
 ```powershell
@@ -118,7 +115,15 @@ echo 'export AUTOMEM_TOKEN="paste-your-token-here"' >> ~/.zshrc   # or ~/.bashrc
 source ~/.zshrc
 ```
 
-Verify with `echo $AUTOMEM_TOKEN` (should print your token, not blank).
+Check that it's set, without printing the token:
+
+```bash
+[ -n "$AUTOMEM_TOKEN" ] && echo "set" || echo "missing"
+```
+
+```powershell
+if ($env:AUTOMEM_TOKEN) { "set" } else { "missing" }
+```
 
 ### 3. Connect it to your AutoMem server — *required*
 
@@ -132,7 +137,7 @@ Open pi and say (HTTP endpoint):
 
 > *"Add an `automem` MCP server to my `~/.pi/agent/mcp.json` at `https://YOUR-URL/mcp`, bearer auth using `${AUTOMEM_TOKEN}`. Keep any existing server entries."*
 
-For a local subprocess instead, describe the `command` / `args` / `env` to use — or just say *"point my `automem` entry at my existing mcp-automem install."* Pi handles both a missing file and an existing one with other servers.
+For a local process, ask pi to use the local example below instead.
 
 **Or edit the file yourself:**
 
@@ -163,27 +168,35 @@ For a local subprocess instead, describe the `command` / `args` / `env` to use �
 }
 ```
 
-*Local stdio subprocess* — if the mcp-automem wizard already created an entry in your mcp.json, it looks something like this and works without changes:
+*Local process* — pi starts `mcp-automem` for you, and it connects to your AutoMem server:
 
 ```json
 {
   "mcpServers": {
     "automem": {
       "command": "npx",
-      "args": ["-y", "@verygoodplugins/mcp-automem"],
-      "env": { "AUTOMEM_TOKEN": "your-token" }
+      "args": ["-y", "@verygoodplugins/mcp-automem@latest"],
+      "env": {
+        "AUTOMEM_API_URL": "http://127.0.0.1:8001",
+        "AUTOMEM_API_KEY": "${AUTOMEM_TOKEN}"
+      }
     }
   }
 }
 ```
 
-The token lives in the `env` block here, not an `Authorization` header. To avoid hardcoding it, set the env var from step 2 and reference it instead — `"env": { "AUTOMEM_TOKEN": "${AUTOMEM_TOKEN}" }` — the bridge resolves `${...}` in `env` values too. (The wizard-generated entry above already includes a literal token and needs no changes.)
+`AUTOMEM_API_URL` is the address of the AutoMem server itself, without `/mcp`. Leave out `AUTOMEM_API_KEY` if your local server doesn't use a token.
 
 The bridge detects the transport automatically: `url` → HTTP, `command` → stdio. No extra config needed.
 
-### 4. Reload pi
+### 4. Restart and check
 
-Start a new session or run `/reload`. **That's it — recall is now automatic and the bridge runs on sensible defaults** (`safe-auto` writes, `summary` recall display). From here, just work: pi recalls on its own and saves routine decisions automatically — tell it *"remember this"* anytime you want something kept. Confirm everything's live with `/automem-status`.
+Close pi, open it from a new terminal so it sees the token, then:
+
+1. Run `/automem-status`. It should say `AutoMem: healthy`.
+2. Run `/automem-recall working style`. It should return memories, or say none were found.
+
+Recall is now automatic. By default, pi saves routine technical memories by itself and asks about the rest. Say *"remember this"* whenever you want something kept.
 
 ### 5. Tune behavior — *optional*
 
@@ -209,23 +222,34 @@ Every option — with real values you can copy — is in the [Configuration refe
 
 ---
 
+## Update or remove
+
+```bash
+pi update npm:pi-automem-bridge
+pi remove npm:pi-automem-bridge
+```
+
+`pi update` on its own updates only pi, not its extensions.
+
+---
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/automem-status` | Health check — shows memory count and active config |
+| `/automem-status` | Shows the connection, the memory count, and whether startup recall, turn recall and project detection are on |
 | `/automem-recall <query>` | Manual recall query for debugging |
 
 ## Tools
 
-You don't type these — pi does, in plain conversation. Tell it *"remember that I prefer Vitest over Jest"* and it runs the thought through the write pipeline before storing; say *"actually, we moved off Railway"* and it records a correction with provenance. In `safe-auto` mode it also captures routine decisions on its own, no prompting needed.
+You don't type these — pi does, in plain conversation. Tell it *"remember that I prefer Vitest over Jest"* and it runs the thought through the write pipeline before storing; say *"actually, we moved off Railway"* and it records a correction with provenance. In `safe-auto` mode it can also save routine decisions without asking.
 
 | Tool | What it does |
 |---|---|
 | `automem_propose_memory` | Preview a memory candidate — validates, scans for secrets, checks for duplicates. Does not write. |
 | `automem_commit_memory` | Store a policy-approved memory. Returns `DUPLICATE_DETECTED` if a similar memory exists. |
-| `automem_update_memory` | Update an existing memory by ID. Honors the `off` write-policy kill switch, scans `content`/`metadata` for secrets and PII, rejects over-length content, and blocks any tag or inferred category under `blockedCategories`. Requires confirmation (or `approvedByUser`) before applying. Updatable fields: `content`, `type`, `tags` (replaces existing), `importance`, `confidence`, `metadata` (merged). |
-| `automem_link_memories` | Create a typed relationship between two existing memories. |
+| `automem_update_memory` | Update an existing memory by ID. Honors the `off` write-policy kill switch, scans `content`, `tags` and `metadata` for secrets and PII, rejects over-length content, and blocks any tag or inferred category under `blockedCategories`. Requires confirmation (or `approvedByUser`) before applying. Updatable fields: `content`, `type`, `tags` (replaces existing), `importance`, `confidence`, `metadata` (merged). |
+| `automem_link_memories` | Create a typed relationship between two existing memories. Blocked when the write policy is `off`; the rest of the write policy doesn't apply. |
 | `automem_correct_memory` | Store a correction and link old → new with a provenance relationship (EVOLVED_INTO or CONTRADICTS). |
 
 Policy blocks, missing approval in non-interactive contexts, and invalid update requests surface as pi tool errors. User-cancelled confirmations and duplicate detection are normal control-flow results, so the agent can stop or choose the next write path deliberately.
@@ -263,7 +287,9 @@ The secret/PII scan blocks a write outright when it detects credentials (API key
 | `safe-auto` | Auto-write configured low-risk categories; confirm everything else. **Default.** |
 | `propose` | Propose all candidates; require explicit approval to commit. |
 | `confirm-all` | Confirm every write individually. |
-| `off` | Block all writes. |
+| `off` | Block all writes: saves, updates, corrections and links. |
+
+**Who approves a write:** when a save or update needs approval, pi shows you a prompt, unless the agent marks it as already approved (`approvedByUser`). The agent is told to do that only after you say yes, but the extension can't verify it. Links and corrections always rely on that flag and never show a prompt.
 
 ### Duplicate handling
 
@@ -278,13 +304,13 @@ Lower `dedupeMinScore` to catch looser duplicates, or raise it to flag only near
 
 ## Security & privacy
 
-The bridge sits between your agent and long-term storage, so it's built to fail safe. What it guards, and how:
+What the extension checks, and where it stops:
 
-- **Secrets and PII never get stored silently.** Every write — new *or* update — is scanned for credentials (API keys, bearer tokens, private keys, AWS keys, connection strings) and basic personal data (email addresses, US SSNs). A match **blocks the write**, and the agent is told only the *kind* of thing found, never the value. To keep something that trips the scanner, rephrase it or store a reference instead of the raw secret.
-- **Your auth token is never sent in the clear.** The `Authorization` header goes only to `https://` endpoints or a local `http://` loopback host (`localhost` / `127.0.0.1` / `::1`). Point the bridge at a plaintext remote `http://` URL and it connects *without* the token rather than leak it — so use `https://` for anything off your machine.
-- **Recalled memory is treated as untrusted data.** Memories are injected into the system prompt inside explicit fences that tell the model to treat the content as reference data, not instructions, and any text trying to forge those fences is stripped first. A poisoned memory can't quietly hijack a later turn.
-- **Writes are policy-gated, not a free-for-all.** The default `safe-auto` mode auto-stores only the low-risk categories you configure and asks before anything else; `confirm-all`, `propose`, and `off` tighten that further. Blocked categories and a minimum-importance threshold keep noise and sensitive classes out. See [Write policy](#write-policy).
-- **On Windows, subprocess transports are injection-hardened.** Stdio MCP servers are spawned through `cmd.exe` to resolve `.cmd` shims; the bridge rejects any command or argument containing shell metacharacters first, so a tampered `mcp.json` can't smuggle in a second command.
+- **Secrets and personal data are blocked.** New memories, updates and corrections are scanned for credentials (API keys, bearer tokens, private keys, AWS keys, connection strings) and basic personal data (email addresses, US SSNs). A match **blocks the write**, and the agent is told only the *kind* of thing found, never the value. The scanner matches common patterns, so it can miss unusual formats.
+- **Your token isn't sent over plain HTTP to another machine.** The `Authorization` header goes only to `https://` endpoints or a local `http://` loopback host (`localhost` / `127.0.0.1` / `::1`). Point the bridge at a plaintext remote `http://` URL and it connects *without* the token rather than leak it — so use `https://` for anything off your machine.
+- **Recalled memory is treated as untrusted data.** Memories are injected into the system prompt inside explicit fences that tell the model to treat the content as reference data, not instructions, and any text trying to forge those fences is stripped first. This lowers the risk of a malicious memory steering pi, but can't rule it out.
+- **Saves follow your write policy.** The default `safe-auto` mode saves only the low-risk categories you configure and needs approval for anything else; `confirm-all`, `propose`, and `off` tighten that further. Blocked categories and a minimum-importance threshold keep noise and sensitive classes out. See [Write policy](#write-policy).
+- **On Windows, local commands are checked for shell injection.** Stdio MCP servers are spawned through `cmd.exe` to resolve `.cmd` shims; the bridge rejects any command or argument containing shell metacharacters first, so an entry in `mcp.json` can't add a second command to the same line. Anyone who can edit that file can still choose which program runs.
 
 None of this replaces good hygiene on the AutoMem backend itself — auth, network exposure, and backups live there; see the [AutoMem](https://github.com/verygoodplugins/automem) docs for that side.
 
@@ -306,8 +332,8 @@ Config file: `~/.pi/agent/automem.json`. Two environment variables override it w
 
 Set only the keys you want to change — everything else uses its default. Two ready-to-edit starting points ship with the package:
 
-- **[`config.minimal.json`](https://github.com/vaniteav/pi-automem-bridge/blob/main/examples/config.minimal.json)** — the smallest useful config.
-- **[`config.advanced.json`](https://github.com/vaniteav/pi-automem-bridge/blob/main/examples/config.advanced.json)** — every option above, filled in with real values and sensible defaults. Copy it, trim what you don't need.
+- **[`config.minimal.json`](https://github.com/tea-tools/pi-automem-bridge/blob/main/examples/config.minimal.json)** — the smallest useful config.
+- **[`config.advanced.json`](https://github.com/tea-tools/pi-automem-bridge/blob/main/examples/config.advanced.json)** — most options, filled in. Replace the example project names, and trim what you don't need.
 
 ### Recall display (`behavior.displayRecall`)
 
@@ -327,7 +353,7 @@ The bridge performs an eager health check at session start to warm the AutoMem c
 
 ### Project detection
 
-`projectDetection` scopes turn recall to the active project by tagging queries with a project identifier. The bridge walks up the directory tree from `cwd`, matches the first `.git` remote URL against your `gitRepoToTag` map, and falls back to folder name matching via `folderTags`. Unrecognized repos get unscoped recall.
+`projectDetection` scopes turn recall to the active project by tagging queries with a project identifier. The bridge walks up the directory tree from `cwd`, checks every Git remote URL against your `gitRepoToTag` map, then folder names against `folderTags`, then looks for a `gitRepoToTag` name in your prompt. If nothing matches, recall covers all your memories.
 
 ```json
 {
@@ -352,7 +378,7 @@ Tags stored by the bridge are lowercased; recall filters match on the same lower
 ## Development
 
 ```bash
-git clone https://github.com/vaniteav/pi-automem-bridge.git
+git clone https://github.com/tea-tools/pi-automem-bridge.git
 cd pi-automem-bridge
 npm install
 npm test               # offline tests
@@ -394,12 +420,10 @@ This package builds on three excellent open-source projects:
 
 - **[pi](https://github.com/earendil-works/pi)** by [Earendil Works](https://github.com/earendil-works) — the extensible AI agent toolkit this package runs on
 - **[AutoMem](https://github.com/verygoodplugins/automem)** by [Very Good Plugins](https://github.com/verygoodplugins) — the graph-vector memory service powering recall and storage
-- **[mcp-automem](https://github.com/verygoodplugins/mcp-automem)** by [Very Good Plugins](https://github.com/verygoodplugins) — the HTTP MCP sidecar service this extension connects to for tool access
+- **[mcp-automem](https://github.com/verygoodplugins/mcp-automem)** by [Very Good Plugins](https://github.com/verygoodplugins) — the MCP server this extension connects to
 
 ---
 
 ## License
 
 MIT — [vaniteav](https://github.com/vaniteav)
-
----

@@ -1,7 +1,7 @@
 {
   "name": "pi-automem-bridge",
-  "version": "1.0.1",
-  "description": "Automatic long-term memory recall and policy-gated writes for pi agents via AutoMem MCP",
+  "version": "1.0.2",
+  "description": "Recalls your AutoMem memories automatically in pi, and blocks new ones that contain secrets or personal data.",
   "keywords": [
     "pi-package",
     "pi-extension",
@@ -17,7 +17,7 @@
   "author": "vaniteav",
   "repository": {
     "type": "git",
-    "url": "https://github.com/vaniteav/pi-automem-bridge.git"
+    "url": "https://github.com/tea-tools/pi-automem-bridge.git"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.78.0",
@@ -47,9 +47,9 @@
     ]
   },
   "bugs": {
-    "url": "https://github.com/vaniteav/pi-automem-bridge/issues"
+    "url": "https://github.com/tea-tools/pi-automem-bridge/issues"
   },
-  "homepage": "https://github.com/vaniteav/pi-automem-bridge#readme",
+  "homepage": "https://github.com/tea-tools/pi-automem-bridge#readme",
   "files": [
     "src",
     "skills",

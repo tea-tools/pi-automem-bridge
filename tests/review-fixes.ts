@@ -640,6 +640,38 @@ const { registerStatusCommand } = await import("../src/commands/status");
   );
 }
 
+// ---------------------------------------------------------------------------
+// D1 — mode "off" blocks linking; D2 — tags on an update are scanned for secrets.
+// ---------------------------------------------------------------------------
+{
+  const tools: Record<string, any> = {};
+  const api = { registerTool(t: any) { tools[t.name] = t; } } as any;
+  registerRelationshipTools(api);
+  registerMemoryTools(api);
+
+  const configPath = join(mkdtempSync(join(tmpdir(), "automem-off-")), "automem.json");
+  writeFileSync(configPath, JSON.stringify({ writePolicy: { mode: "off" } }), "utf8");
+  reset(() => ({ content: [{ type: "text", text: "ok" }] }));
+  process.env.AUTOMEM_CONFIG_PATH = configPath;
+  try {
+    await assert.rejects(
+      () => tools["automem_link_memories"].execute("tid", { memoryId1: "a", memoryId2: "b", relationship: "RELATES_TO", approvedByUser: true }),
+      /mode is off/,
+      "link_memories is blocked when write policy mode is off",
+    );
+  } finally {
+    delete process.env.AUTOMEM_CONFIG_PATH;
+  }
+  assert.ok(!calls.some(c => c.tool === "associate_memories"), "mode off: no link reaches AutoMem");
+
+  await assert.rejects(
+    () => tools["automem_update_memory"].execute("tid", { memoryId: "a", tags: ["ghp_" + "a".repeat(30)], approvedByUser: true }),
+    /Secret\/credential detected/,
+    "update_memory scans tags for secrets",
+  );
+  assert.ok(!calls.some(c => c.tool === "update_memory"), "secret tag: no update reaches AutoMem");
+}
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");
@@ -659,4 +691,5 @@ console.log("- C7 turn recall retries after lazy MCP startup miss");
 console.log("- C8 failed startup recall is retried after lazy MCP recovery");
 console.log("- C9 /automem-status reports health+config, no lifecycle warning");
 console.log("- C10 dedupe DUPLICATE_DETECTED honors the similarity floor");
+console.log("- D1 mode off blocks linking; D2 update scans tags");
 })().catch(e => { console.error(e); process.exit(1); });

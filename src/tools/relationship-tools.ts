@@ -36,6 +36,9 @@ export function registerRelationshipTools(pi: ExtensionAPI) {
     parameters: LinkParams,
     async execute(_toolCallId: string, params: any) {
       const config = loadConfigAndActivate();
+      if (config.writePolicy.mode === "off") {
+        throw new Error("Write policy mode is off. Linking memories is disabled.");
+      }
 
       if (!VALID_RELATIONSHIP_TYPES.has(params.relationship)) {
         throw new Error("Invalid relationship type: \"" + params.relationship + "\". Must be one of: " + Array.from(VALID_RELATIONSHIP_TYPES).join(", "));

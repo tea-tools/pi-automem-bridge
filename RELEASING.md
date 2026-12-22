@@ -79,7 +79,7 @@ Run it manually any time: `npm run preflight`.
   re-verifies this every publish.
 - **Notifications are pull + opt-in by design.** The package never phones home or
   prints update notices (an anti-pattern for a library). Users update via
-  `pi update` (or `pi update npm:pi-automem-bridge`) and learn about releases
+  `pi update npm:pi-automem-bridge` and learn about releases
   through SemVer, the changelog, and the GitHub Release.
 - **The README's npm copy only refreshes on the next publish.** A README edit is
   live on GitHub immediately on push, but npm shows the README from the last
