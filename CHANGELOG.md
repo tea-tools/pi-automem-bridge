@@ -9,6 +9,10 @@
 - `automem_update_memory` now scans tags for secrets and personal data, not only content and metadata.
 - Plain `http://` to another machine is now refused before anything is sent. The token was already withheld, but prompts and memories still went out unencrypted. Use `https://`; `http://` still works for `localhost`, `127.0.0.1` and `::1`.
 - Servers that name their tools `automem_…` keep working after you edit `mcp.json`, and reconnect if they were offline when pi started.
+- `automem_propose_memory` no longer sends a blocked memory to AutoMem to look for similar ones, and no longer repeats a detected secret back.
+- The scan for secrets and personal data now also covers `source`, uppercase keys in tags, and credentials inside JSON or nested metadata such as `{"password": "…"}`. Two harmless tags next to each other no longer count as a credential.
+- Prompts that look like they contain a secret or personal data are no longer sent to AutoMem for automatic recall. The same goes for `dedupeQuery`, where the duplicate check is skipped.
+- `automem_update_memory` refuses an unknown memory type instead of sending it on.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
 - README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
 - `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.

@@ -749,6 +749,138 @@ await check("P13 discovery stays inside the caller's timeout", async () => {
   assert.ok(Date.now() - start < 200, "discovery plus recall share one timeout");
 });
 
+
+const memTools: Record<string, any> = {};
+registerMemoryTools({ registerTool(t: any) { memTools[t.name] = t; } } as any);
+registerRelationshipTools({ registerTool(t: any) { memTools[t.name] = t; } } as any);
+const run = (name: string, params: any, ctx?: any) => memTools[name].execute("tid", params, undefined, undefined, ctx);
+const writes = () => calls.filter(c => ["store_memory", "update_memory", "associate_memories"].includes(c.tool));
+const emptyServer: Handler = (tool) => tool === "tools/list"
+  ? { tools: [{ name: "recall_memory" }] }
+  : { content: [{ type: "text", text: tool === "recall_memory" ? "Found 0 memories:" : "Stored. ID: 44444444-4444-4444-4444-444444444444" }] };
+const goodDecision = { content: "Cache entries expire after one hour.", type: "Decision", tags: ["decision"], importance: 0.9 };
+
+const fakeGithub = "ghp_" + "a".repeat(30);
+const fakeAws = "AKIA" + "Q7".repeat(8);
+const fakeOpaque = "zq9".repeat(10);
+const fakeEmail = ["someone", "example.com"].join("@");
+
+async function withConfig(text: string, fn: () => Promise<void>) {
+  const path = join(mkdtempSync(join(tmpdir(), "automem-cfg-")), "automem.json");
+  writeFileSync(path, text, "utf8");
+  process.env.AUTOMEM_CONFIG_PATH = path;
+  try { await fn(); } finally { delete process.env.AUTOMEM_CONFIG_PATH; }
+}
+
+// Every tool that writes, given the same bad field. None may reach AutoMem.
+async function assertBlockedEverywhere(fields: any, secret: string) {
+  for (const [name, params] of [
+    ["automem_commit_memory", { ...goodDecision, ...fields, approvedByUser: true }],
+    ["automem_correct_memory", { ...goodDecision, memoryId: "old", correction: goodDecision.content, ...fields, approvedByUser: true }],
+    ["automem_update_memory", { memoryId: "old", ...fields, approvedByUser: true }],
+  ] as Array<[string, any]>) {
+    reset(emptyServer);
+    await assert.rejects(() => run(name, params), (err: Error) => !err.message.includes(secret), name + " blocks and does not echo");
+    assert.equal(calls.length, 0, name + " sends nothing");
+  }
+  reset(emptyServer);
+  const proposal = await run("automem_propose_memory", { ...goodDecision, ...fields });
+  assert.equal(proposal.details.action, "block", "propose blocks");
+  assert.equal(calls.length, 0, "propose sends nothing");
+  assert.ok(!JSON.stringify(proposal).toLowerCase().includes(secret.toLowerCase()), "propose does not echo the value");
+}
+
+await check("P1 a blocked proposal sends nothing and does not repeat the secret", async () => {
+  await assertBlockedEverywhere({ content: "Token " + fakeGithub, correction: "Token " + fakeGithub }, fakeGithub);
+  reset(emptyServer);
+  const proposal = await run("automem_propose_memory", { ...goodDecision, content: "Token " + fakeGithub });
+  assert.ok(proposal.content[0].text.includes("github-token"), "the kind is named");
+  reset(emptyServer);
+  const low = await run("automem_propose_memory", { ...goodDecision, importance: 0.1 });
+  assert.equal(calls.length, 0, "any blocked proposal skips recall");
+  assert.ok(low.content[0].text.includes(goodDecision.content), "a harmless blocked candidate is still shown");
+});
+
+await check("P5 source is scanned, from the agent and from the config", async () => {
+  for (const source of [fakeGithub, fakeEmail]) {
+    reset(emptyServer);
+    await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, source, approvedByUser: true }), /Blocked/);
+    assert.equal(calls.length, 0);
+  }
+  await withConfig(JSON.stringify({ writePolicy: { defaultSource: fakeEmail } }), async () => {
+    reset(emptyServer);
+    await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, approvedByUser: true }), /Blocked/);
+    assert.equal(calls.length, 0);
+  });
+});
+
+await check("P6 an uppercase key in a tag is found by every tool", async () => {
+  await assertBlockedEverywhere({ tags: [fakeAws] }, fakeAws);
+  await withConfig(JSON.stringify({ writePolicy: { alwaysTag: [fakeAws] } }), async () => {
+    reset(emptyServer);
+    await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, approvedByUser: true }), /Blocked/);
+  });
+});
+
+await check("P7 credentials inside metadata are found whatever their shape", async () => {
+  for (const [metadata, secret] of [
+    [{ password: fakeOpaque }, fakeOpaque],
+    [{ db: [{ api_key: [fakeOpaque] }] }, fakeOpaque],
+    [{ log: "first line\n" + fakeGithub }, fakeGithub],
+    [{ [fakeGithub]: true }, fakeGithub],
+  ] as Array<[any, string]>) {
+    reset(emptyServer);
+    await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, metadata, approvedByUser: true }), /Blocked/, JSON.stringify(Object.keys(metadata)));
+    await assert.rejects(() => run("automem_update_memory", { memoryId: "old", metadata, approvedByUser: true }), /Secret/);
+    const proposal = await run("automem_propose_memory", { ...goodDecision, metadata });
+    assert.ok(!JSON.stringify(proposal).includes(secret));
+    assert.equal(calls.length, 0);
+  }
+  reset(emptyServer);
+  await assert.rejects(() => run("automem_commit_memory", {
+    ...goodDecision, content: JSON.stringify({ password: fakeOpaque }), approvedByUser: true,
+  }), /Blocked/, "JSON pasted into content");
+  const circular: any = {};
+  circular.self = circular;
+  await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, metadata: circular, approvedByUser: true }));
+  assert.equal(calls.length, 0, "metadata that cannot be inspected is not sent");
+});
+
+await check("P18 separate harmless tags are not read as one credential", async () => {
+  const tags = ["bearer", "authentication"];
+  reset(emptyServer);
+  await run("automem_update_memory", { memoryId: "old", tags, approvedByUser: true });
+  await run("automem_commit_memory", { ...goodDecision, tags, approvedByUser: true });
+  assert.equal(writes().length, 2);
+});
+
+await check("P11 an update with an unknown type is refused before it is sent", async () => {
+  for (const type of ["Note", fakeEmail, ""]) {
+    reset(emptyServer);
+    await assert.rejects(
+      () => run("automem_update_memory", { memoryId: "old", type, approvedByUser: true }),
+      (err: Error) => /Invalid memory type/.test(err.message) && !err.message.includes(fakeEmail),
+    );
+    assert.equal(calls.length, 0);
+  }
+  await assertBlockedEverywhere({ type: fakeEmail }, fakeEmail);
+  reset(emptyServer);
+  await run("automem_update_memory", { memoryId: "old", type: "Insight", approvedByUser: true });
+  assert.equal(writes().length, 1);
+});
+
+await check("P8 a prompt or dedupeQuery with a secret is not used for recall", async () => {
+  reset(emptyServer);
+  const r = await turnRecall("Why does " + fakeGithub + " fail?", { projectTag: null, projectLabel: null }, DEFAULT_CONFIG);
+  assert.deepEqual([r.count, r.text, calls.length], [0, "", 0]);
+  await turnRecall("Why does it fail?", { projectTag: null, projectLabel: null }, DEFAULT_CONFIG);
+  assert.equal(calls.filter(c => c.tool === "recall_memory").length, 1, "a clean prompt still recalls");
+  reset(emptyServer);
+  await run("automem_commit_memory", { ...goodDecision, dedupeQuery: fakeGithub, approvedByUser: true });
+  assert.deepEqual(calls.map(c => c.tool), ["store_memory"]);
+  assert.ok(!JSON.stringify(calls).includes(fakeGithub));
+});
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");

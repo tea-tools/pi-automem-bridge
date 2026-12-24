@@ -1,5 +1,5 @@
 import type { AutoMemConfig, MemoryType } from "./config";
-import { scanForSecrets, type SecretFinding } from "./secret-scan";
+import { scanDeep, type SecretFinding } from "./secret-scan";
 
 export type WriteMode = "off" | "propose" | "safe-auto" | "confirm-all";
 export type WriteAction = "block" | "propose" | "confirm" | "auto";
@@ -22,7 +22,7 @@ export interface PolicyDecision {
   normalized: MemoryCandidate;
 }
 
-const VALID_TYPES = new Set(["Decision", "Pattern", "Preference", "Style", "Habit", "Insight", "Context"]);
+export const VALID_TYPES = new Set<string>(["Decision", "Pattern", "Preference", "Style", "Habit", "Insight", "Context"]);
 
 export function normalizeCandidate(input: MemoryCandidate, config: AutoMemConfig): MemoryCandidate {
   const tags = Array.from(new Set([
@@ -45,13 +45,12 @@ export function normalizeCandidate(input: MemoryCandidate, config: AutoMemConfig
 export function evaluateWritePolicy(input: MemoryCandidate, config: AutoMemConfig): PolicyDecision {
   const normalized = normalizeCandidate(input, config);
   const reasons: string[] = [];
-  // Scan content, tags, AND metadata — metadata is model-supplied (Type.Any)
-  // and is stored verbatim, so a secret placed there must not bypass the scan.
-  let metadataText = "";
-  if (normalized.metadata) {
-    try { metadataText = "\n" + JSON.stringify(normalized.metadata); } catch (_e) { /* unserializable */ }
-  }
-  const findings = scanForSecrets(normalized.content + "\n" + normalized.tags.join("\n") + metadataText);
+  // Scan every text field that is stored or shown. Raw tags are scanned as well
+  // because lowercasing hides keys that are only recognisable in uppercase.
+  const findings = scanDeep([
+    normalized.content, normalized.source, input.type, input.category,
+    config.writePolicy.alwaysTag, input.tags, normalized.tags, normalized.metadata,
+  ]);
   const mode = ((config.writePolicy as any).mode || "propose") as WriteMode;
   const preferredMax = config.behavior.preferredContentLength || 500;
   const hardMax = config.behavior.maxContentLength || 2000;

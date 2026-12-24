@@ -2,8 +2,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type MemoryType } from "../config";
 import { automemRecall, automemStore, automemUpdate, loadConfigAndActivate } from "../mcp-client";
-import { evaluateWritePolicy, formatCandidate, inferCategory, type MemoryCandidate } from "../write-policy";
-import { scanForSecrets } from "../secret-scan";
+import { evaluateWritePolicy, formatCandidate, inferCategory, VALID_TYPES, type MemoryCandidate } from "../write-policy";
+import { scanDeep, scanForSecrets } from "../secret-scan";
 import { parseSearchResults } from "../recall";
 
 // ---------------------------------------------------------------------------
@@ -55,15 +55,20 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       const config = loadConfigAndActivate();
       const candidate = toCandidate(params);
       const decision = evaluateWritePolicy(candidate, config);
-      const { text: similarText, matches: similarMatches } = await recallSimilarWithMatches(
-        decision.normalized.content,
-        decision.normalized.tags,
-        config,
-      ).catch(() => ({ text: "Similar recall failed.", matches: [] }));
+      // With a finding, name the kinds only: the candidate itself holds the secret.
+      const shown = decision.findings.length > 0 ? undefined : decision.normalized;
+      const reasons = [...decision.reasons, ...decision.findings.map(f => f.kind)];
+      const { text: similarText, matches: similarMatches } = decision.action === "block"
+        ? { text: "Skipped: this memory is blocked by the write policy.", matches: [] }
+        : await recallSimilarWithMatches(
+          decision.normalized.content,
+          decision.normalized.tags,
+          config,
+        ).catch(() => ({ text: "Similar recall failed.", matches: [] }));
 
       return {
-        content: [{ type: "text" as const, text: formatProposal(decision.action, decision.reasons, decision.normalized, similarText, similarMatches) }],
-        details: { action: decision.action, reasons: decision.reasons, findings: decision.findings, candidate: decision.normalized, similarMatches },
+        content: [{ type: "text" as const, text: formatProposal(decision.action, reasons, shown, similarText, similarMatches) }],
+        details: { action: decision.action, reasons: decision.reasons, findings: decision.findings, candidate: shown, similarMatches },
       };
     },
   });
@@ -184,21 +189,21 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Write policy mode is off. Memory updates are disabled.");
       }
 
-      const findings = [
-        ...(params.content ? scanForSecrets(params.content) : []),
-        ...(Array.isArray(params.tags) ? scanForSecrets(params.tags.join("\n")) : []),
-        ...(params.metadata ? scanForSecrets((() => { try { return JSON.stringify(params.metadata); } catch (_e) { return ""; } })()) : []),
-      ];
+      if (params.type !== undefined && !VALID_TYPES.has(params.type)) {
+        throw new Error("Invalid memory type. Must be one of: " + Array.from(VALID_TYPES).join(", "));
+      }
+
+      const findings = scanDeep([params.content, params.tags, params.metadata]);
       if (findings.length > 0) {
         // List only the kinds — never echo the matched fragment back into an error.
-        throw new Error("Secret/credential detected. Update blocked.\n" + findings.map((f: any) => "- " + f.kind).join("\n"));
+        throw new Error("Secret/credential detected. Update blocked.\n" + findings.map(f => "- " + f.kind).join("\n"));
       }
 
       // Enforce the security-relevant subset of the write policy on the update
       // path, mirroring the gate automem_commit_memory gets via evaluateWritePolicy:
       // content-length cap and blocked categories. (Secret/PII scan handled above;
-      // mode === "off" handled above.) Importance/type are intentionally not gated
-      // here since updates legitimately leave them unchanged.
+      // mode === "off" handled above.) Importance is intentionally not gated
+      // here since updates legitimately leave it unchanged.
       const hardMax = (config.behavior && config.behavior.maxContentLength) || 2000;
       if (typeof params.content === "string" && params.content.replace(/\s+/g, " ").trim().length > hardMax) {
         throw new Error("Update blocked: content exceeds the configured hard length limit (" + hardMax + " chars).");
@@ -276,6 +281,9 @@ async function recallSimilarWithMatches(query: string, tags: string[], config: a
   if (config.writePolicy.dedupeBeforeWrite === false) {
     return { text: "Dedupe recall disabled.", matches: [] };
   }
+  if (scanForSecrets(query).length > 0) {
+    return { text: "Duplicate check skipped: the query may contain a secret or personal data.", matches: [] };
+  }
   const result = await automemRecall(query, {
     limit: Number((config.writePolicy as any).dedupeLimit || 3),
     tags,
@@ -304,7 +312,7 @@ async function recallSimilarWithMatches(query: string, tags: string[], config: a
 function formatProposal(
   action: string,
   reasons: string[],
-  candidate: MemoryCandidate,
+  candidate: MemoryCandidate | undefined,
   similarText: string,
   similarMatches: Array<{ id: string; content: string; score?: number }>,
 ): string {
@@ -320,7 +328,7 @@ function formatProposal(
     dupeWarning,
     "",
     "## Candidate",
-    formatCandidate(candidate),
+    candidate ? formatCandidate(candidate) : "Not shown: it may contain a secret or personal data.",
     "",
     "## Similar-memory check",
     similarText.slice(0, 2000),
