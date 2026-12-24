@@ -323,7 +323,7 @@ When a commit finds a close match — recall similarity at or above `dedupeMinSc
 2. Force a new store — set `dedupeQuery: ""` to skip the check
 3. Cancel — do nothing if the existing memory already covers it
 
-The check looks only at memories that share a tag, and if it fails, the memory is saved anyway.
+The check looks only at memories that share a tag, and can miss one saved moments ago. If it fails, the memory is saved anyway.
 
 Lower `dedupeMinScore` to catch looser duplicates, or raise it to flag only near-identical ones. (Recall results without a similarity score always surface as candidates.)
 

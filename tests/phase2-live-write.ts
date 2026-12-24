@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { registerMemoryTools } from "../src/tools/memory-tools";
 import { automemDelete, automemRecall } from "../src/mcp-client";
+import { parseSearchResults } from "../src/recall";
 import { findOwnMemoryId } from "./live-memory-id";
 
 async function main() {
@@ -18,6 +19,11 @@ async function main() {
 
   const unique = "pi-automem-core live write cleanup " + crypto.randomUUID();
   const content = `Temporary AutoMem live write test. ${unique}. This verifies commit and cleanup paths for the pi extension.`;
+
+  const findStored = async () => {
+    const r = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
+    return parseSearchResults(r.content?.[0]?.text || "").find(m => m.id && m.content.includes(unique));
+  };
 
   // ── 1. Initial commit ────────────────────────────────────────────────────
   const commit = await tools.automem_commit_memory.execute("test", {
@@ -37,15 +43,21 @@ async function main() {
 
   // Get the ID from the store response, so cleanup runs even if recall fails
   let memoryId = findOwnMemoryId(commit.content[0].text, "", unique);
+  let extraId: string | null = null;
   try {
-    const recall = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
-    const recallText = recall.content?.[0]?.text || "";
-    assert.ok(recallText.includes(unique), "stored memory should be recallable");
-    memoryId ??= findOwnMemoryId("", recallText, unique);
-    assert.ok(memoryId, "store or recall response should include this run's memory ID for update/delete");
+    // AutoMem's reply repeats the query, so only look at the results it lists.
+    // A new memory also scores low until it is indexed; wait for that before the duplicate check.
+    let own: { id: string; score?: number } | undefined;
+    for (let i = 0; i < 30 && (own?.score ?? 0) < 0.85; i++) {
+      if (i) await new Promise(ok => setTimeout(ok, 1000));
+      own = (await findStored()) ?? own;
+    }
+    assert.ok(own, "stored memory should be recallable");
+    memoryId ??= own.id;
+    assert.equal(own.id, memoryId, "recall returns the memory this run stored");
 
     // ── 2. Dedupe detection ─────────────────────────────────────────────────
-    // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED
+    // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED.
     const dedupeCommit = await tools.automem_commit_memory.execute("test", {
       content,
       type: "Context",
@@ -56,6 +68,7 @@ async function main() {
       dedupeQuery: unique,    // trigger dedupe against the memory we just stored
     });
 
+    extraId = findOwnMemoryId(dedupeCommit.content?.[0]?.text || "", "", unique);
     assert.match(
       dedupeCommit.content?.[0]?.text || "",
       /DUPLICATE_DETECTED/,
@@ -96,12 +109,11 @@ async function main() {
 
   } finally {
     // ── 5. Cleanup ────────────────────────────────────────────────────────
+    if (extraId && extraId !== memoryId) await automemDelete(extraId);
     if (memoryId) await automemDelete(memoryId);
   }
 
-  const afterDelete = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
-  const afterText = afterDelete.content?.[0]?.text || "";
-  assert.ok(!afterText.includes(unique), "memory should be gone after delete");
+  assert.equal(await findStored(), undefined, "memory should be gone after delete");
 
   console.log("Phase 2 live write test passed:");
   console.log("- committed memory (dedupe skipped)");
