@@ -105,13 +105,13 @@ If you're running the mcp-automem sidecar as a local HTTP server (not the stdio 
 pi install npm:pi-automem-bridge
 ```
 
-pi loads the extension the next time it starts. Until you finish the steps below, AutoMem shows as offline and pi works as normal.
+pi loads the extension the next time it starts. If your `mcp.json` already has a server named `automem`, it connects then and starts searching with your prompts, so [turn recall off](#turning-things-off) before restarting if you don't want that. Otherwise AutoMem shows as offline until you finish the steps below, and pi works as normal.
 
 ### 2. Set your token as an environment variable
 
 Keep your AutoMem token in an environment variable and reference it from `mcp.json` rather than pasting it in plain text. The bridge resolves `${VAR}` references in **both** transports — the HTTP `headers` block *and* the stdio `env` block — so one env var works either way.
 
-The examples below call it `AUTOMEM_TOKEN`. Any name works, as long as you use the same one in step 3.
+The examples below call it `AUTOMEM_TOKEN`. Any name works, as long as you use the same one in step 3. These commands leave the token in plain text in your shell history and in your profile or Windows user settings. If you already load secrets another way, use that instead.
 
 **Windows (PowerShell):**
 ```powershell
@@ -230,7 +230,7 @@ The bridge works fully without this file. To customize recall queries, write pol
 }
 ```
 
-Restart pi after editing this file. If it can't be read or isn't valid JSON, pi won't save, change or link memories until it's fixed.
+Restart pi after editing this file. If it can't be read, isn't valid JSON, or has a section of the wrong type, automatic recall and memory writes stay off until it's fixed.
 
 The [Configuration reference](#configuration-reference) below covers each section.
 
@@ -314,7 +314,7 @@ The secret/PII scan blocks a write outright when it detects credentials (API key
 
 ### Who approves a write
 
-When a write needs approval, pi shows you a prompt with everything that will be saved. Without a UI to ask in, such as print mode, the agent's `approvedByUser` flag decides instead. The agent is told to set it only after you say yes, but the extension can't verify that.
+When a write needs approval, pi shows you a prompt with everything that will be saved. A write over 8,000 characters, including its metadata, is refused, because you couldn't see it all. Without a UI to ask in, such as print mode, the agent's `approvedByUser` flag decides instead. The agent is told to set it only after you say yes, but the extension can't verify that.
 
 ### Duplicate handling
 
@@ -357,7 +357,7 @@ Config file: `~/.pi/agent/automem.json`. Two environment variables override it w
 | `writePolicy` | Write mode, categories, importance threshold, tags added to every new memory (`alwaysTag`, default `source:pi`), dedupe settings |
 | `behavior` | Display mode and content-length preferences |
 
-Set only the keys you want to change — everything else uses its default. If `AUTOMEM_CONFIG_PATH` points at a missing file, memory writes are off. Every key and default is in [`src/config.ts`](https://github.com/tea-tools/pi-automem-bridge/blob/main/src/config.ts). Two ready-to-edit starting points ship with the package:
+Set only the keys you want to change — everything else uses its default. If `AUTOMEM_CONFIG_PATH` points at a missing file, automatic recall and memory writes are off. Every key and default is in [`src/config.ts`](https://github.com/tea-tools/pi-automem-bridge/blob/main/src/config.ts). Two ready-to-edit starting points ship with the package:
 
 - **[`config.minimal.json`](https://github.com/tea-tools/pi-automem-bridge/blob/main/examples/config.minimal.json)** — the smallest useful config.
 - **[`config.advanced.json`](https://github.com/tea-tools/pi-automem-bridge/blob/main/examples/config.advanced.json)** — most options, filled in. Replace the example project names, and trim what you don't need.

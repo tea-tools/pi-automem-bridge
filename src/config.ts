@@ -191,12 +191,14 @@ function deepMerge(base: any, override: any): any {
 // Load + validate
 // ---------------------------------------------------------------------------
 
-/** The user has a config we can't use, and it may restrict writes: keep recall
- *  on its defaults, but write nothing until the config loads. */
-function defaultsWithWritesOff(problem: string): AutoMemConfig {
-  console.error("[automem] " + problem + ". Memory writes and links are off until it loads.");
+/** The user has a config we can't use, and it may restrict recall or writes:
+ *  do neither until the config loads. */
+function defaultsWithMemoryOff(problem: string): AutoMemConfig {
+  console.error("[automem] " + problem + ". Automatic recall, memory writes and links are off until it is fixed.");
   const config = structuredClone(DEFAULT_CONFIG);
   config.writePolicy.mode = "off";
+  config.startupRecall.enabled = false;
+  config.turnRecall.enabled = false;
   return config;
 }
 
@@ -212,11 +214,18 @@ export function loadConfig(): AutoMemConfig {
       return structuredClone(DEFAULT_CONFIG);
     }
     // JSON.parse errors quote the file, so name the problem without the text.
-    return defaultsWithWritesOff("could not " + (err?.code ? "read" : "parse") + " config at " + configPath + (err?.code ? " (" + err.code + ")" : ""));
+    return defaultsWithMemoryOff("could not " + (err?.code ? "read" : "parse") + " config at " + configPath + (err?.code ? " (" + err.code + ")" : ""));
   }
 
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return defaultsWithWritesOff("config at " + configPath + " must be a JSON object");
+    return defaultsWithMemoryOff("config at " + configPath + " must be a JSON object");
+  }
+  // "turnRecall": false or "writePolicy": "off" means something, so don't fall back to the defaults.
+  for (const section of ["startupRecall", "turnRecall", "projectDetection", "writePolicy", "behavior"]) {
+    const value = raw[section];
+    if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) {
+      return defaultsWithMemoryOff('"' + section + '" in ' + configPath + " must be a JSON object");
+    }
   }
 
   // Merge onto a fresh clone so non-overridden nested objects are never aliased

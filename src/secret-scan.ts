@@ -5,7 +5,7 @@ export interface SecretFinding {
 
 const SECRET_PATTERNS: Array<{ kind: string; regex: RegExp }> = [
   { kind: "private-key", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----/i },
-  { kind: "bearer-token", regex: /\bBearer\s+(?:(?=[A-Za-z0-9._~+\/-]*\d)[A-Za-z0-9._~+\/-]{8,}|[A-Za-z0-9._~+\/-]{16,})=*/i },
+  { kind: "bearer-token", regex: /\bAuthorization["'\\]*\s*[:=]\s*["'\\]*Bearer\s+[A-Za-z0-9._~+\/-]+=*|\bBearer\s+(?:(?=[A-Za-z0-9._~+\/-]*\d)[A-Za-z0-9._~+\/-]{8,}|[A-Za-z0-9._~+\/-]{16,})=*/i },
   { kind: "github-token", regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/ },
   { kind: "openai-key", regex: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
   { kind: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/ },

@@ -64,7 +64,14 @@ function readMcpServerEntry(serverName: string): ServerEntry {
     }
   } catch (_e) { /* leave stale signature; retry next call */ }
 
-  const mcpJson = JSON.parse(readFileSync(mcpJsonPath, "utf8")) as {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(mcpJsonPath, "utf8"));
+  } catch (err: any) {
+    // JSON.parse errors quote the file, which may hold a token.
+    throw new Error("[automem] could not " + (err?.code ? "read mcp.json (" + err.code + ")" : "parse mcp.json: it is not valid JSON"));
+  }
+  const mcpJson = (parsed || {}) as {
     mcpServers?: Record<string, {
       url?: string;
       headers?: Record<string, string>;
@@ -86,13 +93,13 @@ function readMcpServerEntry(serverName: string): ServerEntry {
       new URL(rawUrl);
     } catch (_e) {
       throw new Error(
-        '[automem] URL "' + rawUrl + '" in mcp.json is not a valid URL. ' +
+        '[automem] The URL in mcp.json is not a valid URL. ' +
         'Expected format: https://your-mcp-server.example.com/mcp'
       );
     }
     if (!rawUrl.includes("/mcp")) {
       console.warn(
-        '[automem] URL does not contain "/mcp": ' + rawUrl +
+        '[automem] The URL in mcp.json does not contain "/mcp"' +
         ' — most AutoMem deployments require the /mcp path suffix.'
       );
     }
@@ -331,8 +338,9 @@ export async function automemStore(
   },
 ): Promise<McpCallResult> {
   const meta: Record<string, unknown> = {};
-  if (options && options.source) meta.source = options.source;
   if (options && options.metadata) Object.assign(meta, options.metadata);
+  // Last, so the source shown for approval is the one stored.
+  if (options && options.source) meta.source = options.source;
 
   return mcpCall("store_memory", {
     content,
@@ -342,6 +350,11 @@ export async function automemStore(
     importance: options?.importance ?? 0.5,
     metadata: Object.keys(meta).length > 0 ? meta : undefined,
   });
+}
+
+/** The new memory's ID from a store reply. Replies can name other memories too. */
+export function storedMemoryId(text: string): string | null {
+  return text.match(/^Memory ID:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/im)?.[1] ?? null;
 }
 
 export async function automemAssociate(

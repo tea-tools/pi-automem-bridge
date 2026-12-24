@@ -16,7 +16,7 @@ async function main() {
   assert.ok(tools.automem_commit_memory, "automem_commit_memory should be registered");
   assert.ok(tools.automem_update_memory, "automem_update_memory should be registered");
 
-  const unique = "pi-automem-core live write cleanup " + Date.now();
+  const unique = "pi-automem-core live write cleanup " + crypto.randomUUID();
   const content = `Temporary AutoMem live write test. ${unique}. This verifies commit and cleanup paths for the pi extension.`;
 
   // ── 1. Initial commit ────────────────────────────────────────────────────

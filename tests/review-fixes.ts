@@ -119,7 +119,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
 {
   reset((tool) => {
     if (tool === "store_memory") {
-      return { content: [{ type: "text", text: "Stored. ID: 550e8400-e29b-41d4-a716-446655440000" }] };
+      return { content: [{ type: "text", text: "Memory stored successfully!\n\nMemory ID: 550e8400-e29b-41d4-a716-446655440000" }] };
     }
     return { content: [{ type: "text", text: "Linked." }] };
   });
@@ -596,7 +596,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
     if (tool === "recall_memory") {
       return { content: [{ type: "text", text: "Found 1 memories:\n\n1. Something only loosely related [x] score=0.50\nID: " + dupId }] };
     }
-    return { content: [{ type: "text", text: "Stored. ID: " + newId }] };
+    return { content: [{ type: "text", text: "Memory stored successfully!\n\nMemory ID: " + newId }] };
   });
   const lowScore = await commitTools["automem_commit_memory"].execute("tid", commitParams);
   assert.ok(
@@ -609,7 +609,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
     if (tool === "recall_memory") {
       return { content: [{ type: "text", text: "Found 1 memories:\n\n1. Nearly the same decision [x] score=0.95\nID: " + dupId }] };
     }
-    return { content: [{ type: "text", text: "Stored. ID: " + newId }] };
+    return { content: [{ type: "text", text: "Memory stored successfully!\n\nMemory ID: " + newId }] };
   });
   const highScore = await commitTools["automem_commit_memory"].execute("tid", commitParams);
   assert.equal(
@@ -758,7 +758,7 @@ const run = (name: string, params: any, ctx?: any) => memTools[name].execute("ti
 const writes = () => calls.filter(c => ["store_memory", "update_memory", "associate_memories"].includes(c.tool));
 const emptyServer: Handler = (tool) => tool === "tools/list"
   ? { tools: [{ name: "recall_memory" }] }
-  : { content: [{ type: "text", text: tool === "recall_memory" ? "Found 0 memories:" : "Stored. ID: 44444444-4444-4444-4444-444444444444" }] };
+  : { content: [{ type: "text", text: tool === "recall_memory" ? "Found 0 memories:" : "Memory stored successfully!\n\nMemory ID: 44444444-4444-4444-4444-444444444444" }] };
 const goodDecision = { content: "Cache entries expire after one hour.", type: "Decision", tags: ["decision"], importance: 0.9 };
 
 const fakeGithub = "ghp_" + "a".repeat(30);
@@ -959,8 +959,8 @@ await check("P12 the prompt shows every field that will be written", async () =>
     ["existing-id", "Right text", "0.87", "Context", "source:pi", "CONTRADICTS"]);
   expectAll(await ask("automem_link_memories", { ...link, strength: 0.42 }), ["first-id", "second-id", "RELATES_TO", "0.42"]);
 
-  const long = await ask("automem_update_memory", { memoryId: "existing-id", metadata: { blob: "word ".repeat(5000) } });
-  assert.ok(long.length < 6000 && /more characters not shown/.test(long), "a long field is cut and says so");
+  const long = await ask("automem_update_memory", { memoryId: "existing-id", metadata: { blob: "word ".repeat(1000) } });
+  assert.ok(long.includes("word ".repeat(1000)), "a long field is shown in full");
   const forged = await ask("automem_update_memory", { memoryId: "existing-id", content: "a\nTags: fake\u001b[2J" });
   assert.ok(!forged.includes("\nTags: fake") && !forged.includes("\u001b"), "text cannot forge a line or send terminal codes");
 });
@@ -1047,7 +1047,7 @@ await check("P16 the live test only ever picks the memory it stored", async () =
   const other = "66666666-6666-4666-8666-666666666666";
   const marker = "live write 200";
   const recall = (...items: Array<[string, string]>) => JSON.stringify({ results: items.map(([id, content]) => ({ id, memory: { content } })) });
-  assert.equal(findOwnMemoryId("Stored. ID: " + mine, "", marker), mine, "id from the store response");
+  assert.equal(findOwnMemoryId("Memory stored successfully!\n\nMemory ID: " + mine, "", marker), mine, "id from the store response");
   assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."], [mine, "x live write 200. y"]), marker), mine, "skips another run's memory");
   assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."]), marker), null, "no match, no id");
   assert.equal(findOwnMemoryId("Stored " + mine + ", related to " + other, recall([mine, "live write 200."]), marker), mine, "ambiguous store response falls back to the marker");
@@ -1077,6 +1077,79 @@ await check("P20 the phrase bearer token is not a secret, a real one is", async 
   assert.deepEqual(scanForSecrets("How do I add bearer token auth, or Bearer authentication?"), []);
   assert.equal(scanForSecrets("Bearer " + "abcdef" + "1234567890XYZ")[0]?.kind, "bearer-token");
   assert.equal(scanForSecrets("Bearer " + "abc12345")[0]?.kind, "bearer-token");
+});
+
+await check("P21 a broken config turns recall off too, not only writes", async () => {
+  const { loadConfig } = await import("../src/config");
+  for (const text of ["{ broken", '{"turnRecall": false}', '{"startupRecall": null}', '{"writePolicy": "off"}', '{"writePolicy": ["off"]}']) {
+    await withConfig(text, () => {
+      const c = loadConfig();
+      assert.deepEqual([c.writePolicy.mode, c.turnRecall.enabled, c.startupRecall.enabled], ["off", false, false], text);
+    });
+  }
+});
+
+await check("P22 every category from the type and tags counts, not just the first", async () => {
+  const policy = (extra: any) => ({ ...DEFAULT_CONFIG, writePolicy: { ...DEFAULT_CONFIG.writePolicy, ...extra } });
+  for (const tags of [[], ["bug-fix"], ["preference", "decision"]]) {
+    const c = { ...goodDecision, type: "Decision" as const, category: "bug-fix", tags };
+    assert.equal(evaluateWritePolicy(c, policy({ blockedCategories: ["technical-decision"] })).action, "block", tags.join());
+    assert.equal(evaluateWritePolicy(c, policy({ confirmCategories: ["technical-decision"] })).action, "confirm", tags.join());
+  }
+  await withConfig(JSON.stringify({ writePolicy: { blockedCategories: ["technical-decision"] } }), async () => {
+    reset(emptyServer);
+    for (const extra of [{ type: "Decision", tags: ["bug-fix"] }, { tags: ["preference", "decision"] }]) {
+      await assert.rejects(() => run("automem_update_memory", { memoryId: "old", ...extra, approvedByUser: true }), /blocked category/);
+    }
+    assert.equal(calls.length, 0);
+  });
+});
+
+await check("P23 a write too long to show in full is refused, and the prompt shows what is stored", async () => {
+  reset(emptyServer);
+  const prompts: string[] = [];
+  const ctx = { hasUI: true, ui: { confirm: async (_t: string, text: string) => { prompts.push(text); return true; } } };
+  await assert.rejects(() => run("automem_update_memory", { memoryId: "old", metadata: { blob: "word ".repeat(5000) } }, ctx), /too long to show/);
+  await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, category: "private", metadata: { blob: "word ".repeat(5000) } }, ctx), /too long to show/);
+  assert.equal(prompts.length + calls.length, 0);
+  await run("automem_commit_memory", { ...goodDecision, category: "private", source: "shown", metadata: { source: "other" }, dedupeQuery: "" }, ctx);
+  assert.match(prompts[0], /write_policy_action/);
+  assert.equal(writes()[0].args.metadata.source, "shown");
+});
+
+await check("P24 any Authorization: Bearer value is a secret", async () => {
+  const { scanForSecrets } = await import("../src/secret-scan");
+  for (const s of ["Authorization: Bearer " + "abcdefghijkl", '{"Authorization": "Bearer ' + 'abc"}']) assert.equal(scanForSecrets(s)[0]?.kind, "bearer-token", s);
+});
+
+await check("P25 only the ID named as the new memory is linked", async () => {
+  const mine = "77777777-7777-4777-8777-777777777777", other = "88888888-8888-4888-8888-888888888888";
+  const correct = async (text: string) => {
+    reset((tool: string) => ({ content: [{ type: "text", text: tool === "store_memory" ? text : "ok" }] }));
+    await run("automem_correct_memory", { memoryId: "old", correction: "Right text", importance: 0.9, approvedByUser: true });
+    return calls.find(c => c.tool === "associate_memories")?.args.memory2_id;
+  };
+  assert.equal(await correct("Similar to " + other + "\n\nMemory ID: " + mine + "\nSuperseded memory ID: " + other), mine);
+  assert.equal(await correct("Stored. request_id: " + other), undefined);
+});
+
+await check("P26 a broken mcp.json never shows its contents", async () => {
+  const { automemRecall } = await import("../src/mcp-client");
+  const { readFileSync } = await import("node:fs");
+  const before = readFileSync(mcpJson, "utf8");
+  const secret = "sample-literal-value";
+  const errorFor = async (text: string) => {
+    writeFileSync(mcpJson, text, "utf8");
+    const t = new Date(Date.now() + ++mcpEdits * 1000); utimesSync(mcpJson, t, t);
+    return automemRecall("x").then(() => "", (e: any) => String(e));
+  };
+  try {
+    for (const text of [secret + "{", JSON.stringify({ mcpServers: { automem: { url: "not a url " + secret } } })]) {
+      const message = await errorFor(text);
+      assert.match(message, /mcp\.json/);
+      assert.ok(!message.includes(secret.slice(0, 8)), message);
+    }
+  } finally { await errorFor(before); }
 });
 
 console.log("Review-fix regression tests passed:");

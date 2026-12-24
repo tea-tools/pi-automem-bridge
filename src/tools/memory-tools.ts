@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type MemoryType } from "../config";
 import { automemRecall, automemStore, automemUpdate, loadConfigAndActivate } from "../mcp-client";
-import { confirmWrite, evaluateWritePolicy, formatCandidate, formatFields, inferCategory, VALID_TYPES, type MemoryCandidate } from "../write-policy";
+import { confirmWrite, evaluateWritePolicy, formatCandidate, formatFields, impliedCategories, VALID_TYPES, type MemoryCandidate } from "../write-policy";
 import { scanDeep, scanForSecrets } from "../secret-scan";
 import { parseSearchResults } from "../recall";
 
@@ -89,14 +89,20 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Blocked by AutoMem write policy.\n" + decision.reasons.map((r: string) => "- " + r).join("\n"));
       }
 
+      const metadata = {
+        ...(decision.normalized.metadata || {}),
+        write_policy_action: decision.action,
+        ...(params.updateMemoryId ? { updated_via: "automem_commit_memory" } : {}),
+      };
+      const shown = { ...decision.normalized, metadata };
       // Overwriting an existing memory always needs approval, as in automem_update_memory.
       if (decision.action !== "auto" || params.updateMemoryId) {
         const ok = params.updateMemoryId
           ? await confirmWrite(ctx, "Update AutoMem memory?",
             // An update does not change the stored source.
-            formatFields({ "Memory ID": params.updateMemoryId }) + "\n" + formatCandidate({ ...decision.normalized, source: undefined }),
+            formatFields({ "Memory ID": params.updateMemoryId }) + "\n" + formatCandidate({ ...shown, source: undefined }),
             params.approvedByUser)
-          : await confirmWrite(ctx, "Store AutoMem memory?", formatCandidate(decision.normalized), params.approvedByUser);
+          : await confirmWrite(ctx, "Store AutoMem memory?", formatCandidate(shown), params.approvedByUser);
         if (!ok) {
           return { content: [{ type: "text" as const, text: "AutoMem memory write cancelled." }], details: { cancelled: true } };
         }
@@ -110,7 +116,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
           tags: decision.normalized.tags,
           importance: decision.normalized.importance,
           confidence: decision.normalized.confidence,
-          metadata: { ...(decision.normalized.metadata || {}), write_policy_action: decision.action, updated_via: "automem_commit_memory" },
+          metadata,
         });
         const text = result.content?.[0]?.text || "Memory updated.";
         return {
@@ -161,7 +167,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
           source: decision.normalized.source,
           confidence: decision.normalized.confidence,
           importance: decision.normalized.importance,
-          metadata: { ...(decision.normalized.metadata || {}), write_policy_action: decision.action },
+          metadata,
         },
       );
       const text = result.content?.[0]?.text || "Memory stored.";
@@ -211,13 +217,8 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       }
       const blockedCats = new Set((config.writePolicy.blockedCategories || []).map((c: string) => String(c).toLowerCase().trim()));
       const updateTags = Array.isArray(params.tags) ? params.tags.map((t: string) => String(t).toLowerCase().trim()) : [];
-      // Mirror the commit path: a blocked category can come from an explicit tag OR
-      // from the category inferred from the (type, tags) pair. inferCategory checks
-      // tags first and tolerates an absent type, so compute it unconditionally —
-      // otherwise a tag-only update (e.g. tag "decision", no type) skips the check.
-      const inferredCategory = inferCategory(params.type as MemoryType, updateTags).toLowerCase().trim();
-      const effectiveCategories = [...updateTags, inferredCategory];
-      if (blockedCats.size > 0 && effectiveCategories.some((c: string) => blockedCats.has(c))) {
+      // Same rule as the commit path: tags, and every category the type and tags imply.
+      if (impliedCategories(params.type as MemoryType | undefined, updateTags).some(c => blockedCats.has(c))) {
         throw new Error("Update blocked: the update maps to a write-policy blocked category.");
       }
 

@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type MemoryType } from "../config";
-import { automemStore, automemAssociate, loadConfigAndActivate } from "../mcp-client";
+import { automemStore, automemAssociate, loadConfigAndActivate, storedMemoryId } from "../mcp-client";
 
 const VALID_RELATIONSHIP_TYPES = new Set([
   "RELATES_TO", "LEADS_TO", "OCCURRED_BEFORE", "PREFERS_OVER", "EXEMPLIFIES",
@@ -110,9 +110,9 @@ export function registerRelationshipTools(pi: ExtensionAPI) {
       );
 
       const storeText = storeResult.content?.[0]?.text || "";
-      const uuidMatch = storeText.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      const newId = storedMemoryId(storeText);
 
-      if (!uuidMatch) {
+      if (!newId) {
         console.warn("[automem] automem_correct_memory: could not extract new memory ID from store response — skipping link");
         return {
           content: [{ type: "text" as const, text: "Stored correction (ID unknown — link not created). Store response: " + storeText.slice(0, 300) }],
@@ -120,7 +120,6 @@ export function registerRelationshipTools(pi: ExtensionAPI) {
         };
       }
 
-      const newId = uuidMatch[0];
       const assocResult = await automemAssociate(params.memoryId, newId, rel, 0.9);
       const assocText = assocResult.content?.[0]?.text || "Association created.";
 
