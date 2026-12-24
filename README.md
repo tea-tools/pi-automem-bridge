@@ -25,7 +25,7 @@ pi install npm:pi-automem-bridge
 
 Plenty of agents can store a memory. Far fewer look one up when it counts, or check what they're saving. This extension makes pi do both:
 
-- **Automatic recall** — memories are added when a session starts and with each prompt you send.
+- **Automatic recall** — pi looks up your saved memories when a session starts and each time you send a prompt, so it has the relevant ones before it answers.
 - **Checks before saving** — new memories are scanned for secrets and personal data, then checked against your write policy and for duplicates.
 - **Local or hosted AutoMem** — connect to a web address (Railway or Docker) or to a local `mcp-automem` process. The extension works out which from your `mcp.json`.
 - **Per-project recall** — optional: map your repos or folders to tags, and the recall for each prompt looks only at that project's memories.
@@ -38,8 +38,8 @@ Plenty of agents can store a memory. Far fewer look one up when it counts, or ch
 
 Once installed, the bridge connects to AutoMem over whichever transport your `mcp.json` declares — a remote HTTP endpoint or a local subprocess — then hooks into pi's session lifecycle:
 
-- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, and runs your startup recall queries. The results are added with your first prompt.
-- **With each prompt** it searches AutoMem using your prompt and the detected project, and adds what it finds.
+- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, and runs your startup recall queries. pi gets the results along with your first prompt.
+- **With each prompt** it searches AutoMem using your prompt and the detected project, and gives pi the memories it finds.
 - **When the agent writes a memory** it is tidied, scanned for secrets, and checked against your write policy. pi asks you if the policy says so, then the memory is compared with existing ones and saved.
 - **Relationship tools** let the agent link memories or record corrections with provenance, building a connected graph over time.
 
