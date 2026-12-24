@@ -363,7 +363,7 @@ export async function automemStore(
 
 /** The new memory's ID from a store reply. Replies can name other memories too. */
 export function storedMemoryId(text: string): string | null {
-  const ids = new Set([...text.matchAll(/^Memory ID:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/gim)].map(m => m[1].toLowerCase()));
+  const ids = new Set([...text.matchAll(/^[ \t]*Memory ID:[ \t]*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})[ \t]*$/gim)].map(m => m[1].toLowerCase()));
   return ids.size === 1 ? [...ids][0] : null;
 }
 

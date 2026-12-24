@@ -9,6 +9,8 @@ const VALID_RELATIONSHIP_TYPES = new Set([
 ]);
 import { confirmWrite, evaluateWritePolicy, formatCandidate, formatFields, type MemoryCandidate } from "../write-policy";
 
+const CORRECTION_STRENGTH = 0.9;
+
 const LinkParams = Type.Object({
   memoryId1: Type.String({ description: "ID of the first memory." }),
   memoryId2: Type.String({ description: "ID of the second memory." }),
@@ -90,7 +92,7 @@ export function registerRelationshipTools(pi: ExtensionAPI) {
       }
 
       const rel = params.relationship === "CONTRADICTS" ? "CONTRADICTS" : "EVOLVED_INTO";
-      const preview = formatFields({ "Memory ID": params.memoryId, Relationship: rel }) + "\n" + formatCandidate(decision.normalized);
+      const preview = formatFields({ "Memory ID": params.memoryId, Relationship: rel, Strength: CORRECTION_STRENGTH }) + "\n" + formatCandidate(decision.normalized);
       if (!await confirmWrite(ctx, "Correct AutoMem memory?", preview, params.approvedByUser)) {
         return { content: [{ type: "text" as const, text: "AutoMem correction cancelled." }], details: { cancelled: true } };
       }
@@ -120,7 +122,7 @@ export function registerRelationshipTools(pi: ExtensionAPI) {
         };
       }
 
-      const assocResult = await automemAssociate(params.memoryId, newId, rel, 0.9);
+      const assocResult = await automemAssociate(params.memoryId, newId, rel, CORRECTION_STRENGTH);
       const assocText = assocResult.content?.[0]?.text || "Association created.";
 
       return {

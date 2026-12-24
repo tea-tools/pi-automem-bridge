@@ -22,6 +22,7 @@
 - The length limit on `automem_update_memory` counts spaces and line breaks.
 - If your `automem.json` can't be read, isn't valid JSON or has a recall or write setting of the wrong type, or `AUTOMEM_CONFIG_PATH` points at a missing file, automatic recall, writes and links stay off until it's fixed. pi used to fall back to the defaults, which send your prompts and save some memories without asking. With no config at all, the defaults still apply.
 - An error in `mcp.json` no longer shows the file's contents or the server address, which could include a token.
+- Tokens wrapped in Markdown underscores, and names such as `db_password=`, are now caught.
 - Scanning a long prompt for email addresses no longer freezes pi.
 - `automem_correct_memory` links only the ID AutoMem names as the new memory, not the first ID in the reply.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).

@@ -5,13 +5,13 @@ export interface SecretFinding {
 
 const SECRET_PATTERNS: Array<{ kind: string; regex: RegExp }> = [
   { kind: "private-key", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----/i },
-  { kind: "bearer-token", regex: /\bAuthorization["'\\]*\s*[:=]\s*["'\\]*Bearer\s+[A-Za-z0-9._~+\/-]+=*|\bBearer\s+(?:(?=[A-Za-z0-9._~+\/-]*\d)[A-Za-z0-9._~+\/-]{8,}|[A-Za-z0-9._~+\/-]{16,})=*/i },
-  { kind: "github-token", regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/ },
-  { kind: "openai-key", regex: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
-  { kind: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/ },
-  { kind: "aws-secret-key", regex: /\bAWS_SECRET_ACCESS_KEY["'\\]*\s*[:=]\s*["'\\]*[^\s'"]{20,}/i },
-  { kind: "secret-assignment", regex: /\b(?:api[_-]?key|token|secret|password|passwd|credential)[_a-z0-9]*["'\\]*\s*[:=]\s*["'\\]*[^\s'"]{20,}/i },
-  { kind: "connection-string", regex: /\b(?:postgres|mysql|mongodb|redis):\/\/[^\s]+/i },
+  { kind: "bearer-token", regex: /(?<![A-Za-z0-9])Authorization["'\\]*\s*[:=]\s*["'\\]*Bearer\s+[A-Za-z0-9._~+\/-]+=*|(?<![A-Za-z0-9])Bearer\s+(?:(?=[A-Za-z0-9._~+\/-]*\d)[A-Za-z0-9._~+\/-]{8,}|[A-Za-z0-9._~+\/-]{16,})=*/i },
+  { kind: "github-token", regex: /(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9_]{20,}\b/ },
+  { kind: "openai-key", regex: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}\b/ },
+  { kind: "aws-access-key", regex: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/ },
+  { kind: "aws-secret-key", regex: /(?<![A-Za-z0-9])AWS_SECRET_ACCESS_KEY["'\\]*\s*[:=]\s*["'\\]*[^\s'"]{20,}/i },
+  { kind: "secret-assignment", regex: /(?<![A-Za-z0-9])(?:api[_-]?key|token|secret|password|passwd|credential)[_a-z0-9]*["'\\]*\s*[:=]\s*["'\\]*[^\s'"]{20,}/i },
+  { kind: "connection-string", regex: /(?<![A-Za-z0-9])(?:postgres|mysql|mongodb|redis):\/\/[^\s]+/i },
   // PII — keep these conservative (very low false-positive) since a finding blocks the write.
   { kind: "pii-ssn", regex: /\b\d{3}-\d{2}-\d{4}\b/ },
   { kind: "pii-email", regex: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },

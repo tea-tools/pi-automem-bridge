@@ -1041,18 +1041,6 @@ await check("P15 preflight names the kind of secret it found, never the value", 
   assert.ok(!output.includes(leakedEmail), "the email is not printed");
 });
 
-await check("P16 the live test only ever picks the memory it stored", async () => {
-  const { findOwnMemoryId } = await import("./live-memory-id");
-  const mine = "55555555-5555-4555-8555-555555555555";
-  const other = "66666666-6666-4666-8666-666666666666";
-  const marker = "live write 200";
-  const recall = (...items: Array<[string, string]>) => JSON.stringify({ results: items.map(([id, content]) => ({ id, memory: { content } })) });
-  assert.equal(findOwnMemoryId("Memory stored successfully!\n\nMemory ID: " + mine, "", marker), mine, "id from the store response");
-  assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."], [mine, "x live write 200. y"]), marker), mine, "skips another run's memory");
-  assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."]), marker), null, "no match, no id");
-  assert.equal(findOwnMemoryId("Stored " + mine + ", related to " + other, recall([mine, "live write 200."]), marker), mine, "ambiguous store response falls back to the marker");
-});
-
 await check("P19 a redirect is refused, so text never reaches another server", async () => {
   const http = await import("node:http");
   const { HttpTransport } = await import("../src/transport");
@@ -1213,6 +1201,38 @@ await check("P31 the email scan stays fast on long text and still finds emails",
   scanForSecrets("a-".repeat(50000));
   assert.ok(Date.now() - start < 500, "took " + (Date.now() - start) + "ms");
   for (const s of [fakeEmail, "(" + fakeEmail + ")", "a-b." + fakeEmail, "mailto:" + fakeEmail]) assert.equal(scanForSecrets(s)[0]?.kind, "pii-email", s);
+});
+
+await check("P32 every setting must have the type of its default", async () => {
+  const { loadConfig } = await import("../src/config");
+  for (const text of ['{"writePolicy":{"mode":false}}', '{"writePolicy":{"minImportanceToWrite":false}}', '{"turnRecall":{"expandRelations":"false"}}', '{"startupRecall":{"queries":"hello"}}',
+    '{"startupRecall":{"queries":[1]}}', '{"behavior":{"maxContentLength":"long"}}', '{"projectOverrides":{"project:x":{"expandEntities":"false"}}}']) {
+    await withConfig(text, () => {
+      const c = loadConfig();
+      assert.deepEqual([c.writePolicy.mode, c.turnRecall.enabled, c.startupRecall.enabled], ["off", false, false], text);
+    });
+  }
+  const { readFileSync, readdirSync } = await import("node:fs");
+  for (const f of readdirSync("examples").filter(n => n.startsWith("config") && n.endsWith(".json"))) {
+    await withConfig(readFileSync("examples/" + f, "utf8"), () => assert.notEqual(loadConfig().writePolicy.mode, "off", f));
+  }
+});
+
+await check("P33 a correction prompt shows the link strength", async () => {
+  reset(emptyServer);
+  const ui = uiThatSays(true);
+  await run("automem_correct_memory", { memoryId: "old", correction: "Right text", importance: 0.9 }, ui.ctx);
+  assert.match(ui.prompts[0], new RegExp("Strength: " + calls.find(c => c.tool === "associate_memories")!.args.strength));
+});
+
+await check("P34 an indented second ID still makes a reply ambiguous", async () => {
+  const { storedMemoryId } = await import("../src/mcp-client");
+  assert.equal(storedMemoryId("Memory ID: 77777777-7777-4777-8777-777777777777\n  Memory ID: 88888888-8888-4888-8888-888888888888"), null);
+});
+
+await check("P35 tokens wrapped in Markdown underscores are found", async () => {
+  const { scanForSecrets } = await import("../src/secret-scan");
+  for (const v of [fakeGithub, fakeAws, "Bearer abc123def456", "sk-" + "a1".repeat(12), "postgres://u:p@h/db"]) assert.ok(scanForSecrets("_" + v + "_").length, v.slice(0, 6));
 });
 
 console.log("Review-fix regression tests passed:");

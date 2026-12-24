@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 
 import { registerMemoryTools } from "../src/tools/memory-tools";
-import { automemDelete, automemRecall } from "../src/mcp-client";
+import { automemDelete, automemRecall, storedMemoryId } from "../src/mcp-client";
 import { parseSearchResults } from "../src/recall";
-import { findOwnMemoryId } from "./live-memory-id";
 
 async function main() {
   const tools: Record<string, any> = {};
@@ -20,10 +19,12 @@ async function main() {
   const unique = "pi-automem-core live write cleanup " + crypto.randomUUID();
   const content = `Temporary AutoMem live write test. ${unique}. This verifies commit and cleanup paths for the pi extension.`;
 
-  const findStored = async () => {
-    const r = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
-    return parseSearchResults(r.content?.[0]?.text || "").find(m => m.id && m.content.includes(unique));
+  // Only memories that carry this run's marker. AutoMem's reply repeats the query, so read the results.
+  const findAll = async () => {
+    const r = await automemRecall(unique, { limit: 10, tags: ["test:pi-automem-core"], tagMode: "any" });
+    return parseSearchResults(r.content?.[0]?.text || "").filter(m => m.id && m.content.includes(unique));
   };
+  const findStored = async () => (await findAll())[0];
 
   // ── 1. Initial commit ────────────────────────────────────────────────────
   const commit = await tools.automem_commit_memory.execute("test", {
@@ -41,22 +42,17 @@ async function main() {
   assert.doesNotMatch(commit.content[0].text, /DUPLICATE_DETECTED/, "first commit should not detect a duplicate");
   assert.doesNotMatch(commit.content[0].text, /Blocked/, "first commit should not be blocked");
 
-  // Get the ID from the store response, so cleanup runs even if recall fails
-  let memoryId = findOwnMemoryId(commit.content[0].text, "", unique);
-  let extraId: string | null = null;
+  let memoryId: string | null = null;
   try {
-    // AutoMem's reply repeats the query, so only look at the results it lists.
-    // A new memory also scores low until it is indexed; wait for that before the duplicate check.
+    // A new memory scores low until it is indexed; wait for that before the duplicate check.
     let own: { id: string; score?: number } | undefined;
     for (let i = 0; i < 30 && (own?.score ?? 0) < 0.85; i++) {
       if (i) await new Promise(ok => setTimeout(ok, 1000));
       own = (await findStored()) ?? own;
     }
     assert.ok(own, "stored memory should be recallable");
-    memoryId ??= own.id;
-    // Never delete an ID that is in doubt.
-    if (own.id !== memoryId) memoryId = null;
-    assert.equal(own.id, memoryId, "recall returns the memory this run stored");
+    memoryId = own.id;
+    assert.equal(storedMemoryId(commit.content[0].text), memoryId, "the store response names the stored memory");
 
     // ── 2. Dedupe detection ─────────────────────────────────────────────────
     // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED.
@@ -70,7 +66,6 @@ async function main() {
       dedupeQuery: unique,    // trigger dedupe against the memory we just stored
     });
 
-    extraId = findOwnMemoryId(dedupeCommit.content?.[0]?.text || "", "", unique);
     assert.match(
       dedupeCommit.content?.[0]?.text || "",
       /DUPLICATE_DETECTED/,
@@ -111,8 +106,14 @@ async function main() {
 
   } finally {
     // ── 5. Cleanup ────────────────────────────────────────────────────────
-    if (extraId && extraId !== memoryId) await automemDelete(extraId);
-    if (memoryId) await automemDelete(memoryId);
+    // Delete only what recall shows with this run's marker; try again for copies not indexed yet.
+    let left = await findAll();
+    for (let i = 0; i < 10 && (left.length || i < 3); i++) {
+      for (const m of left) await automemDelete(m.id);
+      await new Promise(ok => setTimeout(ok, 1000));
+      left = await findAll();
+    }
+    if (left.length || !memoryId) console.error("Check AutoMem for a leftover test memory containing: " + unique);
   }
 
   assert.equal(await findStored(), undefined, "memory should be gone after delete");

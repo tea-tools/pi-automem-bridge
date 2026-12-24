@@ -204,22 +204,28 @@ function defaultsWithMemoryOff(problem: string): AutoMemConfig {
 
 const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Name the first setting that could switch recall or a write rule the wrong way.
- *  "turnRecall": false or "enabled": "false" means off, so it must not become on. */
+/** Name the first setting whose type differs from its default's. "turnRecall": false
+ *  or "enabled": "false" means off, so it must not end up as on. */
+function wrongType(value: any, fallback: any, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (isObject(fallback)) {
+    if (!isObject(value)) return name;
+    return Object.keys(fallback).map(k => wrongType(value[k], fallback[k], name + "." + k)).find(Boolean);
+  }
+  const ok = Array.isArray(fallback)
+    ? Array.isArray(value) && value.every(v => typeof v === "string")
+    : typeof value === typeof fallback;
+  return ok ? undefined : name;
+}
+
 function findWrongType(raw: any): string | undefined {
-  for (const section of ["startupRecall", "turnRecall", "projectDetection", "projectOverrides", "writePolicy", "behavior"]) {
-    if (raw[section] !== undefined && !isObject(raw[section])) return '"' + section + '"';
+  for (const section of ["startupRecall", "turnRecall", "projectDetection", "writePolicy", "behavior"] as const) {
+    const found = wrongType(raw[section], DEFAULT_CONFIG[section], section);
+    if (found) return found;
   }
-  if (!Object.values(raw.projectOverrides ?? {}).every(isObject)) return 'an entry in "projectOverrides"';
-  for (const [section, key] of [["startupRecall", "enabled"], ["turnRecall", "enabled"], ["writePolicy", "dedupeBeforeWrite"]]) {
-    const value = raw[section]?.[key];
-    if (value !== undefined && typeof value !== "boolean") return '"' + section + "." + key + '"';
-  }
-  for (const key of ["autoWriteCategories", "confirmCategories", "blockedCategories"]) {
-    const value = raw.writePolicy?.[key];
-    if (value !== undefined && !(Array.isArray(value) && value.every(v => typeof v === "string"))) return '"writePolicy.' + key + '"';
-  }
-  return undefined;
+  if (raw.projectOverrides === undefined) return undefined;
+  if (!isObject(raw.projectOverrides)) return "projectOverrides";
+  return Object.values(raw.projectOverrides).map(o => wrongType(o ?? null, DEFAULT_CONFIG.turnRecall, "projectOverrides")).find(Boolean);
 }
 
 export function loadConfig(): AutoMemConfig {
