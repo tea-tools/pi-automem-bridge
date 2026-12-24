@@ -30,15 +30,18 @@ export function normalizeCandidate(input: MemoryCandidate, config: AutoMemConfig
     ...(input.tags || []),
   ].map(t => String(t).trim().toLowerCase()).filter(Boolean)));
 
+  // One source only: AutoMem keeps it inside metadata, where a second one would be lost.
+  const { source: metadataSource, ...metadata } = input.metadata || {};
+
   return {
     content: String(input.content || "").replace(/\s+/g, " ").trim(),
     type: input.type,
     tags,
     importance: clampNumber(input.importance, 0, 1, defaultImportanceForType(input.type)),
     confidence: clampNumber(input.confidence, 0, 1, 0.9),
-    source: input.source || config.writePolicy.defaultSource || "pi-session",
+    source: input.source || (typeof metadataSource === "string" ? metadataSource : "") || config.writePolicy.defaultSource || "pi-session",
     category: (input.category || inferCategory(input.type, tags)).toLowerCase().trim(),
-    metadata: input.metadata,
+    metadata: input.metadata && metadata,
   };
 }
 
@@ -49,7 +52,7 @@ export function evaluateWritePolicy(input: MemoryCandidate, config: AutoMemConfi
   // because lowercasing hides keys that are only recognisable in uppercase.
   const findings = scanDeep([
     normalized.content, normalized.source, input.type, input.category,
-    config.writePolicy.alwaysTag, input.tags, normalized.tags, normalized.metadata,
+    config.writePolicy.alwaysTag, input.tags, normalized.tags, input.metadata,
   ]);
   const mode = ((config.writePolicy as any).mode || "propose") as WriteMode;
   const preferredMax = config.behavior.preferredContentLength || 500;

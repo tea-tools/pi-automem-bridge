@@ -14,7 +14,7 @@ const SECRET_PATTERNS: Array<{ kind: string; regex: RegExp }> = [
   { kind: "connection-string", regex: /\b(?:postgres|mysql|mongodb|redis):\/\/[^\s]+/i },
   // PII — keep these conservative (very low false-positive) since a finding blocks the write.
   { kind: "pii-ssn", regex: /\b\d{3}-\d{2}-\d{4}\b/ },
-  { kind: "pii-email", regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },
+  { kind: "pii-email", regex: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },
 ];
 
 export function scanForSecrets(text: string): SecretFinding[] {

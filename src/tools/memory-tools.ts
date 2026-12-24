@@ -90,7 +90,8 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       }
 
       const metadata = {
-        ...(decision.normalized.metadata || {}),
+        // An update writes the metadata as given; its source is not normalized.
+        ...((params.updateMemoryId ? candidate.metadata : decision.normalized.metadata) || {}),
         write_policy_action: decision.action,
         ...(params.updateMemoryId ? { updated_via: "automem_commit_memory" } : {}),
       };
@@ -222,6 +223,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Update blocked: the update maps to a write-policy blocked category.");
       }
 
+      const metadata = { ...(params.metadata || {}), updated_via: "automem_update_memory" };
       const preview = formatFields({
         "Memory ID": params.memoryId,
         Content: params.content,
@@ -229,7 +231,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         Importance: params.importance,
         Confidence: params.confidence,
         Tags: params.tags,
-        Metadata: params.metadata,
+        Metadata: metadata,
       });
       if (!await confirmWrite(ctx, "Update AutoMem memory?", preview, params.approvedByUser)) {
         return { content: [{ type: "text" as const, text: "AutoMem memory update cancelled." }], details: { cancelled: true } };
@@ -241,7 +243,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         tags: Array.isArray(params.tags) ? params.tags : undefined,
         importance: params.importance,
         confidence: params.confidence,
-        metadata: params.metadata ? { ...params.metadata, updated_via: "automem_update_memory" } : { updated_via: "automem_update_memory" },
+        metadata,
       });
 
       const text = result.content?.[0]?.text || "Memory updated.";

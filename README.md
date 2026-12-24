@@ -230,7 +230,7 @@ The bridge works fully without this file. To customize recall queries, write pol
 }
 ```
 
-Restart pi after editing this file. If it can't be read, isn't valid JSON, or has a section of the wrong type, automatic recall and memory writes stay off until it's fixed.
+Restart pi after editing this file. If it can't be read, isn't valid JSON, or has a recall or write setting of the wrong type (such as `"enabled": "false"` in quotes), automatic recall and memory writes stay off until it's fixed.
 
 The [Configuration reference](#configuration-reference) below covers each section.
 
@@ -314,7 +314,7 @@ The secret/PII scan blocks a write outright when it detects credentials (API key
 
 ### Who approves a write
 
-When a write needs approval, pi shows you a prompt with everything that will be saved. A write over 8,000 characters, including its metadata, is refused, because you couldn't see it all. Without a UI to ask in, such as print mode, the agent's `approvedByUser` flag decides instead. The agent is told to set it only after you say yes, but the extension can't verify that.
+When a write needs approval, pi shows you a prompt with everything that will be saved. If the prompt would be over 8,000 characters, the write is refused, because you couldn't see it all. Without a UI to ask in, such as print mode, the agent's `approvedByUser` flag decides instead. The agent is told to set it only after you say yes, but the extension can't verify that.
 
 ### Duplicate handling
 

@@ -202,6 +202,26 @@ function defaultsWithMemoryOff(problem: string): AutoMemConfig {
   return config;
 }
 
+const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Name the first setting that could switch recall or a write rule the wrong way.
+ *  "turnRecall": false or "enabled": "false" means off, so it must not become on. */
+function findWrongType(raw: any): string | undefined {
+  for (const section of ["startupRecall", "turnRecall", "projectDetection", "projectOverrides", "writePolicy", "behavior"]) {
+    if (raw[section] !== undefined && !isObject(raw[section])) return '"' + section + '"';
+  }
+  if (!Object.values(raw.projectOverrides ?? {}).every(isObject)) return 'an entry in "projectOverrides"';
+  for (const [section, key] of [["startupRecall", "enabled"], ["turnRecall", "enabled"], ["writePolicy", "dedupeBeforeWrite"]]) {
+    const value = raw[section]?.[key];
+    if (value !== undefined && typeof value !== "boolean") return '"' + section + "." + key + '"';
+  }
+  for (const key of ["autoWriteCategories", "confirmCategories", "blockedCategories"]) {
+    const value = raw.writePolicy?.[key];
+    if (value !== undefined && !(Array.isArray(value) && value.every(v => typeof v === "string"))) return '"writePolicy.' + key + '"';
+  }
+  return undefined;
+}
+
 export function loadConfig(): AutoMemConfig {
   const configPath = resolveConfigPath();
 
@@ -220,13 +240,8 @@ export function loadConfig(): AutoMemConfig {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return defaultsWithMemoryOff("config at " + configPath + " must be a JSON object");
   }
-  // "turnRecall": false or "writePolicy": "off" means something, so don't fall back to the defaults.
-  for (const section of ["startupRecall", "turnRecall", "projectDetection", "writePolicy", "behavior"]) {
-    const value = raw[section];
-    if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) {
-      return defaultsWithMemoryOff('"' + section + '" in ' + configPath + " must be a JSON object");
-    }
-  }
+  const problem = findWrongType(raw);
+  if (problem) return defaultsWithMemoryOff(problem + " in " + configPath + " has the wrong type");
 
   // Merge onto a fresh clone so non-overridden nested objects are never aliased
   // to (or mutated in) the shared DEFAULT_CONFIG singleton by the clamps below.

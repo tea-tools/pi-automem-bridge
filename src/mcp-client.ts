@@ -89,13 +89,18 @@ function readMcpServerEntry(serverName: string): ServerEntry {
 
   if (server.url) {
     const rawUrl = server.url;
+    let parsedUrl: URL;
     try {
-      new URL(rawUrl);
+      parsedUrl = new URL(rawUrl);
     } catch (_e) {
       throw new Error(
         '[automem] The URL in mcp.json is not a valid URL. ' +
         'Expected format: https://your-mcp-server.example.com/mcp'
       );
+    }
+    // fetch() quotes the address or header in its own errors, so refuse these first.
+    if (parsedUrl.username || parsedUrl.password) {
+      throw new Error("[automem] The URL in mcp.json must not contain a username or password. Use the Authorization header.");
     }
     if (!rawUrl.includes("/mcp")) {
       console.warn(
@@ -112,7 +117,11 @@ function readMcpServerEntry(serverName: string): ServerEntry {
         'Unix: add  export ' + varMatch[1] + '=your-token  to your shell profile.'
       );
     }
-    return { url: rawUrl, auth: resolveEnvVars(rawAuth) };
+    const auth = resolveEnvVars(rawAuth).trim();
+    if (/[^\t\x20-\x7e]/.test(auth)) {
+      throw new Error("[automem] The Authorization header in mcp.json contains a line break or another character that can't be sent. Check the token.");
+    }
+    return { url: rawUrl, auth };
 
   } else if (server.command) {
     const spawnEnv: Record<string, string> = {};
@@ -354,7 +363,8 @@ export async function automemStore(
 
 /** The new memory's ID from a store reply. Replies can name other memories too. */
 export function storedMemoryId(text: string): string | null {
-  return text.match(/^Memory ID:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/im)?.[1] ?? null;
+  const ids = new Set([...text.matchAll(/^Memory ID:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/gim)].map(m => m[1].toLowerCase()));
+  return ids.size === 1 ? [...ids][0] : null;
 }
 
 export async function automemAssociate(

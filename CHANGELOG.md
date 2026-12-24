@@ -17,11 +17,12 @@
 - `automem_update_memory` refuses an unknown memory type instead of sending it on.
 - When a save, update, correction or link needs approval and pi has a UI, pi now always asks you, even if the agent says you already approved. Corrections and links used to rely on the agent's word alone. Without a UI, the agent's word still decides.
 - `automem_commit_memory` with `updateMemoryId` now needs approval, like `automem_update_memory`. In `safe-auto` mode it could overwrite a memory without asking.
-- The approval prompt shows everything that will be written, including metadata, importance, confidence and source. A write over 8,000 characters is refused instead of shown in part.
+- The approval prompt shows everything that will be written, including metadata, importance, confidence and source. If the prompt would be over 8,000 characters, the write is refused instead of shown in part.
 - `blockedCategories` and `confirmCategories` also apply to every category a memory's type and tags stand for, so a different `category` or an extra tag can't get around them.
 - The length limit on `automem_update_memory` counts spaces and line breaks.
-- If your `automem.json` can't be read, isn't valid JSON or has a section of the wrong type, or `AUTOMEM_CONFIG_PATH` points at a missing file, automatic recall, writes and links stay off until it's fixed. pi used to fall back to the defaults, which send your prompts and save some memories without asking. With no config at all, the defaults still apply.
+- If your `automem.json` can't be read, isn't valid JSON or has a recall or write setting of the wrong type, or `AUTOMEM_CONFIG_PATH` points at a missing file, automatic recall, writes and links stay off until it's fixed. pi used to fall back to the defaults, which send your prompts and save some memories without asking. With no config at all, the defaults still apply.
 - An error in `mcp.json` no longer shows the file's contents or the server address, which could include a token.
+- Scanning a long prompt for email addresses no longer freezes pi.
 - `automem_correct_memory` links only the ID AutoMem names as the new memory, not the first ID in the reply.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
 - README: corrected how approval, project matching and the security checks work, and added what is sent to your server and how to turn it off. Added the minimum pi version, and update and remove commands.

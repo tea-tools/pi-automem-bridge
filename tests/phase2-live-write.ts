@@ -54,6 +54,8 @@ async function main() {
     }
     assert.ok(own, "stored memory should be recallable");
     memoryId ??= own.id;
+    // Never delete an ID that is in doubt.
+    if (own.id !== memoryId) memoryId = null;
     assert.equal(own.id, memoryId, "recall returns the memory this run stored");
 
     // ── 2. Dedupe detection ─────────────────────────────────────────────────

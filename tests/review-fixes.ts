@@ -766,7 +766,7 @@ const fakeAws = "AKIA" + "Q7".repeat(8);
 const fakeOpaque = "zq9".repeat(10);
 const fakeEmail = ["someone", "example.com"].join("@");
 
-async function withConfig(text: string, fn: () => Promise<void>) {
+async function withConfig(text: string, fn: () => void | Promise<void>) {
   const path = join(mkdtempSync(join(tmpdir(), "automem-cfg-")), "automem.json");
   writeFileSync(path, text, "utf8");
   process.env.AUTOMEM_CONFIG_PATH = path;
@@ -1150,6 +1150,69 @@ await check("P26 a broken mcp.json never shows its contents", async () => {
       assert.ok(!message.includes(secret.slice(0, 8)), message);
     }
   } finally { await errorFor(before); }
+});
+
+await check("P27 a switch or list of the wrong type turns memory off", async () => {
+  const { loadConfig } = await import("../src/config");
+  for (const text of ['{"turnRecall":{"enabled":"false"}}', '{"startupRecall":{"enabled":0}}', '{"projectOverrides":false}', '{"projectOverrides":{"project:x":false}}',
+    '{"writePolicy":{"blockedCategories":null}}', '{"writePolicy":{"confirmCategories":"private"}}', '{"writePolicy":{"dedupeBeforeWrite":"false"}}']) {
+    await withConfig(text, async () => {
+      const c = loadConfig();
+      assert.deepEqual([c.writePolicy.mode, c.turnRecall.enabled, c.startupRecall.enabled], ["off", false, false], text);
+    });
+  }
+});
+
+await check("P28 credentials in the server address or header never reach an error", async () => {
+  const { automemRecall } = await import("../src/mcp-client");
+  const secret = "sample-literal-value";
+  const point = (server: any) => {
+    writeFileSync(mcpJson, JSON.stringify({ mcpServers: { automem: server } }), "utf8");
+    const t = new Date(Date.now() + ++mcpEdits * 1000); utimesSync(mcpJson, t, t);
+  };
+  try {
+    for (const server of [{ url: "https://user:" + secret + "@host.example/mcp" }, { url: "https://host.example/mcp", headers: { Authorization: "Bearer a\n" + secret } }]) {
+      point(server);
+      reset(emptyServer);
+      await assert.rejects(() => automemRecall("x"), (e: Error) => /mcp\.json/.test(e.message) && !e.message.includes(secret));
+      assert.equal(calls.length, 0);
+    }
+  } finally { pointMcpAt("https://test.local/mcp"); }
+});
+
+await check("P29 the prompt shows exactly the metadata that is sent", async () => {
+  const shownMetadata = (prompt: string) => JSON.parse(prompt.split("\n").find(l => l.startsWith("Metadata: "))!.slice(10));
+  for (const [name, params] of [
+    ["automem_update_memory", { memoryId: "old", metadata: { updated_via: "me", source: "x" } }],
+    ["automem_commit_memory", { ...goodDecision, updateMemoryId: "old", metadata: { source: "x" } }],
+  ] as Array<[string, any]>) {
+    reset(emptyServer);
+    const ui = uiThatSays(true);
+    await run(name, params, ui.ctx);
+    assert.deepEqual(shownMetadata(ui.prompts[0]), writes()[0].args.metadata, name);
+  }
+  reset(emptyServer);
+  const ui = uiThatSays(true);
+  await run("automem_commit_memory", { ...goodDecision, category: "private", source: "shown", metadata: { source: "other" }, dedupeQuery: "" }, ui.ctx);
+  assert.ok(!ui.prompts[0].includes("other"));
+  assert.deepEqual({ source: "shown", ...shownMetadata(ui.prompts[0]) }, writes()[0].args.metadata);
+  reset(emptyServer);
+  await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, source: "shown", metadata: { source: fakeGithub }, updateMemoryId: "old", approvedByUser: true }), /Blocked/);
+});
+
+await check("P30 a store reply naming two new IDs is not trusted", async () => {
+  const { storedMemoryId } = await import("../src/mcp-client");
+  const a = "77777777-7777-4777-8777-777777777777", b = "88888888-8888-4888-8888-888888888888";
+  assert.equal(storedMemoryId("Memory ID: " + a + "\nMemory ID: " + b), null);
+  assert.equal(storedMemoryId("Memory ID: " + a + "\nMemory ID: " + a), a);
+});
+
+await check("P31 the email scan stays fast on long text and still finds emails", async () => {
+  const { scanForSecrets } = await import("../src/secret-scan");
+  const start = Date.now();
+  scanForSecrets("a-".repeat(50000));
+  assert.ok(Date.now() - start < 500, "took " + (Date.now() - start) + "ms");
+  for (const s of [fakeEmail, "(" + fakeEmail + ")", "a-b." + fakeEmail, "mailto:" + fakeEmail]) assert.equal(scanForSecrets(s)[0]?.kind, "pii-email", s);
 });
 
 console.log("Review-fix regression tests passed:");
