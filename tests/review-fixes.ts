@@ -22,7 +22,7 @@ const home = mkdtempSync(join(tmpdir(), "automem-review-"));
 mkdirSync(join(home, ".pi", "agent"), { recursive: true });
 writeFileSync(
   join(home, ".pi", "agent", "mcp.json"),
-  JSON.stringify({ mcpServers: { automem: { url: "http://test.local/mcp", headers: {} } } }),
+  JSON.stringify({ mcpServers: { automem: { url: "https://test.local/mcp", headers: {} } } }),
   "utf8",
 );
 process.env.USERPROFILE = home;
@@ -279,7 +279,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
   await automemHealth(); // primes the cache against the original url
 
   const mcpPath = join(home, ".pi", "agent", "mcp.json");
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "http://changed.local/mcp", headers: {} } } }), "utf8");
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "https://changed.local/mcp", headers: {} } } }), "utf8");
   const future = new Date(Date.now() + 10000);
   utimesSync(mcpPath, future, future); // ensure a distinct mtime
 
@@ -287,11 +287,11 @@ const { registerStatusCommand } = await import("../src/commands/status");
   await automemHealth();
   assert.equal(
     calls[calls.length - 1].url,
-    "http://changed.local/mcp",
+    "https://changed.local/mcp",
     "an in-place mcp.json edit is picked up despite caching",
   );
   // restore for any later url-agnostic tests
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "http://test.local/mcp", headers: {} } } }), "utf8");
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "https://test.local/mcp", headers: {} } } }), "utf8");
   const later = new Date(Date.now() + 20000);
   utimesSync(mcpPath, later, later);
 }
@@ -346,7 +346,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
   const firstListCalls = calls.filter(c => c.tool === "tools/list").length;
 
   // repoint the same server name to a different backend
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "http://repointed.local/mcp", headers: {} } } }), "utf8");
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "https://repointed.local/mcp", headers: {} } } }), "utf8");
   const future = new Date(Date.now() + 30000);
   utimesSync(mcpPath, future, future);
 
@@ -365,20 +365,20 @@ const { registerStatusCommand } = await import("../src/commands/status");
   reset(() => ({ content: [{ type: "text", text: '{"memory_count":1}' }] }));
 
   const fixed = new Date(Date.now() + 50000);
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "http://a.local/mcp", headers: {} } } }), "utf8");
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "https://a.local/mcp", headers: {} } } }), "utf8");
   utimesSync(mcpPath, fixed, fixed);
   calls.length = 0;
   await automemHealth(); // primes cache against a.local at mtime `fixed`
-  assert.equal(calls[calls.length - 1].url, "http://a.local/mcp", "primed against a.local");
+  assert.equal(calls[calls.length - 1].url, "https://a.local/mcp", "primed against a.local");
 
   // rewrite with a longer url but force the SAME mtime tick
-  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "http://a-much-longer-host.local/mcp/endpoint", headers: {} } } }), "utf8");
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { automem: { url: "https://a-much-longer-host.local/mcp/endpoint", headers: {} } } }), "utf8");
   utimesSync(mcpPath, fixed, fixed);
   calls.length = 0;
   await automemHealth();
   assert.equal(
     calls[calls.length - 1].url,
-    "http://a-much-longer-host.local/mcp/endpoint",
+    "https://a-much-longer-host.local/mcp/endpoint",
     "a same-mtime rewrite is still detected via file size",
   );
 }
@@ -528,7 +528,7 @@ const { registerStatusCommand } = await import("../src/commands/status");
   const mcpPath = join(home, ".pi", "agent", "mcp.json");
   writeFileSync(
     mcpPath,
-    JSON.stringify({ mcpServers: { automem: { url: "http://status.local/mcp", headers: {}, lifecycle: "lazy" } } }),
+    JSON.stringify({ mcpServers: { automem: { url: "https://status.local/mcp", headers: {}, lifecycle: "lazy" } } }),
     "utf8",
   );
 
@@ -671,6 +671,83 @@ const { registerStatusCommand } = await import("../src/commands/status");
   );
   assert.ok(!calls.some(c => c.tool === "update_memory"), "secret tag: no update reaches AutoMem");
 }
+
+// ---------------------------------------------------------------------------
+// P-series — peer review of 1.0.2. Each check runs on its own, so one failure
+// does not hide the rest.
+// ---------------------------------------------------------------------------
+async function check(name: string, fn: () => unknown) {
+  try {
+    await fn();
+    console.log("- " + name);
+  } catch (err) {
+    console.error("FAILED " + name + "\n", err);
+    process.exitCode = 1;
+  }
+}
+
+const mcpJson = join(home, ".pi", "agent", "mcp.json");
+let mcpEdits = 100;
+function pointMcpAt(url: string) {
+  writeFileSync(mcpJson, JSON.stringify({ mcpServers: { automem: { url, headers: {} } } }), "utf8");
+  const mtime = new Date(Date.now() + ++mcpEdits * 1000);
+  utimesSync(mcpJson, mtime, mtime);
+}
+
+await check("P14 plain HTTP to another machine is refused before anything is sent", async () => {
+  const { automemRecall } = await import("../src/mcp-client");
+  reset(() => ({ content: [{ type: "text", text: "Found 0 memories:" }] }));
+  for (const url of ["http://remote.example/mcp", "http://localhost.remote.example/mcp"]) {
+    pointMcpAt(url);
+    await assert.rejects(() => automemRecall("my prompt"), /https:\/\//, url);
+  }
+  assert.equal(calls.length, 0, "no request leaves the machine");
+  for (const url of ["http://localhost:1/mcp", "http://127.0.0.1:1/mcp", "http://[::1]:1/mcp"]) {
+    pointMcpAt(url);
+    await automemRecall("my prompt");
+    assert.equal(calls[calls.length - 1].url, url, "loopback HTTP still works");
+  }
+});
+
+// A server that only knows automem_-prefixed tool names.
+function prefixedOnly(tool: string) {
+  if (tool === "tools/list") return { tools: [{ name: "automem_check_database_health" }] };
+  if (tool.startsWith("automem_")) return { content: [{ type: "text", text: '{"memory_count":3}' }] };
+  return { content: [{ type: "text", text: "unknown tool " + tool }], isError: true };
+}
+
+await check("P13 prefixed tool names are found again after an mcp.json edit", async () => {
+  reset(prefixedOnly);
+  pointMcpAt("https://prefixed.local/mcp");
+  assert.equal((await automemHealth()).healthy, true, "first call after an edit");
+  pointMcpAt("https://prefixed-again.local/mcp");
+  assert.equal((await automemHealth()).healthy, true, "first call after a second edit");
+});
+
+await check("P13 prefixed tool names are found once an offline server comes back", async () => {
+  const { discoverTools } = await import("../src/mcp-client");
+  pointMcpAt("https://prefixed-offline.local/mcp");
+  reset(() => { throw new Error("offline"); });
+  await discoverTools();
+  assert.equal((await automemHealth()).healthy, false);
+  reset(prefixedOnly);
+  assert.equal((await automemHealth()).healthy, true, "recovery discovers the names");
+  assert.equal(calls.filter(c => c.tool === "tools/list").length, 1);
+  await automemHealth();
+  assert.equal(calls.filter(c => c.tool === "tools/list").length, 1, "discovery is cached");
+});
+
+await check("P13 discovery stays inside the caller's timeout", async () => {
+  pointMcpAt("https://slow.local/mcp");
+  reset(prefixedOnly);
+  setDelay(300);
+  const start = Date.now();
+  const r = await turnRecall("hello", { projectTag: null, projectLabel: null },
+    { ...DEFAULT_CONFIG, turnRecall: { ...DEFAULT_CONFIG.turnRecall, timeoutMs: 50 } });
+  setDelay(0);
+  assert.equal(r.count, 0);
+  assert.ok(Date.now() - start < 200, "discovery plus recall share one timeout");
+});
 
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");

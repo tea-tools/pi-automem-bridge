@@ -96,11 +96,6 @@ function readMcpServerEntry(serverName: string): ServerEntry {
         ' — most AutoMem deployments require the /mcp path suffix.'
       );
     }
-    if (rawUrl.startsWith("http://") && !rawUrl.includes("localhost") && !rawUrl.includes("127.0.0.1")) {
-      console.warn(
-        '[automem] mcp.json URL uses http:// for a non-local host — auth token will be sent in plaintext. Use https:// for remote deployments.'
-      );
-    }
     const rawAuth = server.headers?.Authorization || "";
     const varMatch = rawAuth.match(/\$\{([^}]+)\}/);
     if (varMatch && !process.env[varMatch[1]]) {
@@ -197,15 +192,23 @@ export function loadConfigAndActivate(): AutoMemConfig {
 // ---------------------------------------------------------------------------
 
 async function mcpCall(
-  tool: string,
+  logicalName: string,
   args: Record<string, unknown>,
   timeoutMs: number = 30000,
 ): Promise<McpCallResult> {
+  const deadline = Date.now() + timeoutMs;
   const serverName = getAutoMemMcpServerName();
   const entry = readMcpServerEntry(serverName);
   const transport = await getOrCreateTransport(serverName, entry);
 
-  const payload = (await transport.rpc("tools/call", { name: tool, arguments: args }, timeoutMs)) as {
+  // An mcp.json edit or an earlier offline start leaves the tool names unknown.
+  if (discoveredToolsPrefix === null) await discoverTools(Math.min(15000, timeoutMs));
+
+  const payload = (await transport.rpc(
+    "tools/call",
+    { name: resolveToolName(logicalName), arguments: args },
+    Math.max(1, deadline - Date.now()),
+  )) as {
     result?: McpCallResult;
     error?: { code: number; message: string };
   };
@@ -228,7 +231,7 @@ async function mcpCall(
 
 let discoveredToolsPrefix: boolean | null = null;
 
-export async function discoverTools(): Promise<void> {
+export async function discoverTools(timeoutMs: number = 15000): Promise<void> {
   const serverName = getAutoMemMcpServerName();
   const entry = readMcpServerEntry(serverName);
 
@@ -236,7 +239,7 @@ export async function discoverTools(): Promise<void> {
 
   try {
     const transport = await getOrCreateTransport(serverName, entry);
-    const payload = (await transport.rpc("tools/list", {}, 15000)) as {
+    const payload = (await transport.rpc("tools/list", {}, timeoutMs)) as {
       result?: { tools?: Array<{ name: string }> };
       error?: { code: number; message: string };
     };
@@ -249,8 +252,8 @@ export async function discoverTools(): Promise<void> {
     discoveredToolsPrefix = tools.some(function(t) { return t.name.toLowerCase().startsWith("automem_"); });
     console.log("[automem] discovered tools: " + tools.map(function(t) { return t.name; }).join(", "));
   } catch (err) {
-    console.warn("[automem] tools/list failed, using bare tool names: " + err);
-    discoveredToolsPrefix = false;
+    // Stay undiscovered so the next call tries again.
+    console.warn("[automem] tools/list failed, using bare tool names for now: " + err);
   }
 }
 
@@ -289,12 +292,12 @@ export async function automemRecall(
     args.context_types = options.contextTypes;
   }
 
-  return mcpCall(resolveToolName("recall_memory"), args, timeoutMs);
+  return mcpCall("recall_memory", args, timeoutMs);
 }
 
 export async function automemHealth(timeoutMs: number = 30000): Promise<McpHealth> {
   try {
-    const result = await mcpCall(resolveToolName("check_database_health"), {}, timeoutMs);
+    const result = await mcpCall("check_database_health", {}, timeoutMs);
     const text = result.content && result.content[0] ? result.content[0].text : undefined;
     if (text) {
       try {
@@ -331,7 +334,7 @@ export async function automemStore(
   if (options && options.source) meta.source = options.source;
   if (options && options.metadata) Object.assign(meta, options.metadata);
 
-  return mcpCall(resolveToolName("store_memory"), {
+  return mcpCall("store_memory", {
     content,
     type,
     tags,
@@ -347,7 +350,7 @@ export async function automemAssociate(
   relationship: string,
   strength: number = 0.5,
 ): Promise<McpCallResult> {
-  return mcpCall(resolveToolName("associate_memories"), {
+  return mcpCall("associate_memories", {
     memory1_id: memory1Id,
     memory2_id: memory2Id,
     type: relationship,
@@ -373,11 +376,11 @@ export async function automemUpdate(
   if (updates.importance !== undefined) args.importance = updates.importance;
   if (updates.confidence !== undefined) args.confidence = updates.confidence;
   if (updates.metadata !== undefined) args.metadata = updates.metadata;
-  return mcpCall(resolveToolName("update_memory"), args);
+  return mcpCall("update_memory", args);
 }
 
 export async function automemDelete(memoryId: string): Promise<McpCallResult> {
-  return mcpCall(resolveToolName("delete_memory"), {
+  return mcpCall("delete_memory", {
     memory_id: memoryId,
   });
 }

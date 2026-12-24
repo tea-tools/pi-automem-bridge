@@ -7,6 +7,8 @@
 ### Fixed
 - `automem_link_memories` is now blocked when `writePolicy.mode` is `off`. It used to go through.
 - `automem_update_memory` now scans tags for secrets and personal data, not only content and metadata.
+- Plain `http://` to another machine is now refused before anything is sent. The token was already withheld, but prompts and memories still went out unencrypted. Use `https://`; `http://` still works for `localhost`, `127.0.0.1` and `::1`.
+- Servers that name their tools `automem_…` keep working after you edit `mcp.json`, and reconnect if they were offline when pi started.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
 - README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
 - `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.
