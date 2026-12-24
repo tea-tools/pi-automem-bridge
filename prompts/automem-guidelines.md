@@ -4,8 +4,8 @@ AutoMem is pi's long-term semantic memory, available automatically in this sessi
 
 ## What's already done for you
 
-- **Startup recall** ran at session start — relevant memories about preferences, environment, and operating style are already loaded.
-- **Turn-level recall** runs before every agent turn — memories related to the current project and prompt are automatically injected.
+- **Startup recall** runs at session start, unless it's turned off or AutoMem is offline — relevant memories about preferences, environment, and operating style are added with the first prompt.
+- **Turn-level recall** runs with each prompt — memories related to the current project and prompt are added. A prompt that seems to contain a secret or personal data is skipped.
 - The `/automem-status` command shows health and memory count.
 - The `/automem-recall <query>` command does manual recall for debugging.
 
@@ -24,6 +24,8 @@ AutoMem is pi's long-term semantic memory, available automatically in this sessi
 - Good memory candidates are compact, intentional, and useful across sessions: decisions, preferences, repeated patterns, key insights, durable bug-fix lessons, and important project context.
 
 ## Relationship tools
+
+Both need the user's approval. Set `approvedByUser` to true only after they say yes.
 
 - `automem_link_memories` — create a typed relationship between two existing memories by ID. Requires both IDs and a `RelationshipType`. Use after recognizing that two stored memories are causally or semantically linked.
 - `automem_correct_memory` — store a corrected version of an existing memory and link the old memory to the new one (EVOLVED_INTO or CONTRADICTS). Use when the original memory was wrong or outdated and you want to preserve the history. For simple in-place edits without a correction record, use `automem_update_memory` instead.

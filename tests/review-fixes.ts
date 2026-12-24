@@ -38,6 +38,7 @@ type Handler = (tool: string, args: any) => any;
 let handler: Handler = () => ({ content: [{ type: "text", text: "Found 0 memories:" }] });
 let fetchDelayMs = 0;
 
+const realFetch = globalThis.fetch;
 (globalThis as any).fetch = function(url: string, init: any) {
   const body = JSON.parse(init.body);
   const tool = body?.params?.name || body?.method || "";
@@ -1050,6 +1051,32 @@ await check("P16 the live test only ever picks the memory it stored", async () =
   assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."], [mine, "x live write 200. y"]), marker), mine, "skips another run's memory");
   assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."]), marker), null, "no match, no id");
   assert.equal(findOwnMemoryId("Stored " + mine + ", related to " + other, recall([mine, "live write 200."]), marker), mine, "ambiguous store response falls back to the marker");
+});
+
+await check("P19 a redirect is refused, so text never reaches another server", async () => {
+  const http = await import("node:http");
+  const { HttpTransport } = await import("../src/transport");
+  const seen: string[] = [];
+  const listen = async (h: any) => {
+    const srv = http.createServer(h);
+    await new Promise<void>(ok => srv.listen(0, "127.0.0.1", () => ok()));
+    return { srv, base: "http://127.0.0.1:" + (srv.address() as any).port };
+  };
+  const other = await listen((q: any, r: any) => { seen.push(q.url); r.end('{"jsonrpc":"2.0","id":1,"result":{}}'); });
+  const mocked = globalThis.fetch;
+  globalThis.fetch = realFetch;
+  const first = await listen((_q: any, r: any) => { r.writeHead(307, { Location: other.base + "/mcp" }); r.end(); });
+  try {
+    await assert.rejects(new HttpTransport(first.base + "/mcp", "").rpc("tools/call", { q: "private" }, 2000), /redirect/i);
+    assert.deepEqual(seen, []);
+  } finally { globalThis.fetch = mocked; for (const s of [first.srv, other.srv]) { s.closeAllConnections(); s.close(); } }
+});
+
+await check("P20 the phrase bearer token is not a secret, a real one is", async () => {
+  const { scanForSecrets } = await import("../src/secret-scan");
+  assert.deepEqual(scanForSecrets("How do I add bearer token auth, or Bearer authentication?"), []);
+  assert.equal(scanForSecrets("Bearer " + "abcdef" + "1234567890XYZ")[0]?.kind, "bearer-token");
+  assert.equal(scanForSecrets("Bearer " + "abc12345")[0]?.kind, "bearer-token");
 });
 
 console.log("Review-fix regression tests passed:");

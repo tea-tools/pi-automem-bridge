@@ -62,8 +62,13 @@ export class HttpTransport implements Transport {
         },
         body: JSON.stringify(body),
         signal: controller.signal,
+        // A redirect could carry prompts and memories to another server or to plain http.
+        redirect: "manual",
       });
 
+      if (resp.status >= 300 && resp.status < 400) {
+        throw new Error("The AutoMem server answered with a redirect (HTTP " + resp.status + "). Use its final address in mcp.json.");
+      }
       if (!resp.ok) {
         const text = await resp.text().catch(function() { return ""; });
         throw new Error("MCP HTTP " + resp.status + ": " + text.slice(0, 200));

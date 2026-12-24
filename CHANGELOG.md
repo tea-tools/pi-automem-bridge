@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.0.2 — 2026-12-22
+## 1.0.2 — 2026-12-24
 
 ### Fixed
 - `automem_link_memories` is now blocked when `writePolicy.mode` is `off`. It used to go through.
@@ -12,6 +12,8 @@
 - `automem_propose_memory` no longer sends a blocked memory to AutoMem to look for similar ones, and no longer repeats a detected secret back.
 - The scan for secrets and personal data now also covers `source`, uppercase keys in tags, and credentials inside JSON or nested metadata such as `{"password": "…"}`. Two harmless tags next to each other no longer count as a credential.
 - Prompts that look like they contain a secret or personal data are no longer sent to AutoMem for automatic recall. The same goes for `dedupeQuery`, where the duplicate check is skipped.
+- Redirects are no longer followed, so prompts, memories and the token stay with the server in `mcp.json`. If yours redirects, use the final address.
+- The phrase "bearer token" no longer counts as a secret. An actual bearer token still does.
 - `automem_update_memory` refuses an unknown memory type instead of sending it on.
 - When a save, update, correction or link needs approval and pi has a UI, pi now always asks you, even if the agent says you already approved. Corrections and links used to rely on the agent's word alone. Without a UI, the agent's word still decides.
 - `automem_commit_memory` with `updateMemoryId` now needs approval, like `automem_update_memory`. In `safe-auto` mode it could overwrite a memory without asking.
@@ -20,7 +22,7 @@
 - The length limit on `automem_update_memory` counts spaces and line breaks.
 - If your `automem.json` can't be read or isn't valid JSON, or `AUTOMEM_CONFIG_PATH` points at a missing file, writes and links stay off until it loads. pi used to fall back to the defaults, which save some memories without asking. With no config at all, the defaults still apply.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
-- README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
+- README: corrected how approval, project matching and the security checks work, and added what is sent to your server and how to turn it off. Added the minimum pi version, and update and remove commands.
 - `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.
 
 ### Changed

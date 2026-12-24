@@ -19,7 +19,7 @@ Long-term semantic memory for pi via AutoMem MCP.
 
 ## Config
 
-Config lives at `~/.pi/agent/automem.json`. See the README for the full schema.
+Config lives at `~/.pi/agent/automem.json`. See the README for each section, and `src/config.ts` for every key.
 
 Key settings:
 - `startupRecall.enabled` — Run recall at session start (default: true)
