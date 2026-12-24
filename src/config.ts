@@ -2,7 +2,7 @@
  * config.ts - Config loading, defaults, validation, and env-var resolution.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
@@ -191,26 +191,32 @@ function deepMerge(base: any, override: any): any {
 // Load + validate
 // ---------------------------------------------------------------------------
 
+/** The user has a config we can't use, and it may restrict writes: keep recall
+ *  on its defaults, but write nothing until the config loads. */
+function defaultsWithWritesOff(problem: string): AutoMemConfig {
+  console.error("[automem] " + problem + ". Memory writes and links are off until it loads.");
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.writePolicy.mode = "off";
+  return config;
+}
+
 export function loadConfig(): AutoMemConfig {
   const configPath = resolveConfigPath();
 
-  if (!existsSync(configPath)) {
-    console.log("[automem] no config at " + configPath + ", using defaults");
-    return structuredClone(DEFAULT_CONFIG);
-  }
-
   let raw: any;
   try {
-    const text = readFileSync(configPath, "utf8");
-    raw = JSON.parse(text);
-  } catch (err) {
-    console.error("[automem] failed to read/parse config: " + err);
-    return structuredClone(DEFAULT_CONFIG);
+    raw = JSON.parse(readFileSync(configPath, "utf8"));
+  } catch (err: any) {
+    if (err?.code === "ENOENT" && !process.env.AUTOMEM_CONFIG_PATH) {
+      console.log("[automem] no config at " + configPath + ", using defaults");
+      return structuredClone(DEFAULT_CONFIG);
+    }
+    // JSON.parse errors quote the file, so name the problem without the text.
+    return defaultsWithWritesOff("could not " + (err?.code ? "read" : "parse") + " config at " + configPath + (err?.code ? " (" + err.code + ")" : ""));
   }
 
-  if (typeof raw !== "object" || raw === null) {
-    console.error("[automem] config root must be an object, using defaults");
-    return structuredClone(DEFAULT_CONFIG);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return defaultsWithWritesOff("config at " + configPath + " must be a JSON object");
   }
 
   // Merge onto a fresh clone so non-overridden nested objects are never aliased

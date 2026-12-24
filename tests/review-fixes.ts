@@ -980,6 +980,41 @@ await check("P10 an update over the length limit is refused even when it is most
   assert.equal(writes()[0].args.content, "line one\nline two");
 });
 
+
+await check("P2 a config that is missing, unreadable or broken turns writes and links off", async () => {
+  const { loadConfig } = await import("../src/config");
+  const { chmodSync, rmSync } = await import("node:fs");
+  const assertWritesOff = async (label: string) => {
+    assert.equal(loadConfig().writePolicy.mode, "off", label);
+    reset(emptyServer);
+    await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, approvedByUser: true }), /mode is off/, label);
+    await assert.rejects(() => run("automem_link_memories", { ...link, approvedByUser: true }), /mode is off/, label);
+    assert.equal(calls.length, 0, label);
+  };
+
+  for (const text of ['{"writePolicy": {"mode": "off"', "", "null", "[]", '"off"']) {
+    await withConfig(text, () => assertWritesOff("selected config containing " + JSON.stringify(text)));
+  }
+  process.env.AUTOMEM_CONFIG_PATH = join(home, "does-not-exist.json");
+  try { await assertWritesOff("selected config missing"); } finally { delete process.env.AUTOMEM_CONFIG_PATH; }
+
+  assert.equal(loadConfig().writePolicy.mode, "safe-auto", "nothing configured keeps the defaults");
+  const defaultPath = join(home, ".pi", "agent", "automem.json");
+  writeFileSync(defaultPath, "{ broken", "utf8");
+  try {
+    await assertWritesOff("default config broken");
+    writeFileSync(defaultPath, "{}", "utf8");
+    assert.equal(loadConfig().writePolicy.mode, "safe-auto", "writes come back once it loads");
+    // Windows and root ignore the permission bits.
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      chmodSync(defaultPath, 0o000);
+      await assertWritesOff("default config unreadable");
+    }
+  } finally {
+    rmSync(defaultPath);
+  }
+});
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");

@@ -18,6 +18,7 @@
 - The approval prompt shows everything that will be written, including metadata, importance, confidence and source.
 - `blockedCategories` and `confirmCategories` also apply to the category worked out from a memory's type and tags, so a different `category` can't get around them.
 - The length limit on `automem_update_memory` counts spaces and line breaks.
+- If your `automem.json` can't be read or isn't valid JSON, or `AUTOMEM_CONFIG_PATH` points at a missing file, writes and links stay off until it loads. pi used to fall back to the defaults, which save some memories without asking. With no config at all, the defaults still apply.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
 - README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
 - `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.
