@@ -25,7 +25,7 @@ pi install npm:pi-automem-bridge
 
 Plenty of agents can store a memory. Far fewer look one up when it counts, or check what they're saving. This extension makes pi do both:
 
-- **Automatic recall** — pi looks up your saved memories when a session starts and each time you send a prompt, so it has the relevant ones before it answers.
+- **Automatic recall** — pi starts each session with your preferences and working style. Then, for each prompt, AutoMem finds the few memories that match what you're asking about, and pi sees only those.
 - **Checks before saving** — new memories are scanned for secrets and personal data, then checked against your write policy and for duplicates.
 - **Local or hosted AutoMem** — connect to a web address (Railway or Docker) or to a local `mcp-automem` process. The extension works out which from your `mcp.json`.
 - **Per-project recall** — optional: map your repos or folders to tags, and the recall for each prompt looks only at that project's memories.
