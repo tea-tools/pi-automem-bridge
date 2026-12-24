@@ -212,7 +212,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       // content-length cap and blocked categories. (Secret/PII scan handled above;
       // mode === "off" handled above.) Importance is intentionally not gated
       // here since updates legitimately leave it unchanged.
-      const hardMax = (config.behavior && config.behavior.maxContentLength) || 2000;
+      const hardMax = config.behavior?.maxContentLength ?? 2000;
       if (typeof params.content === "string" && params.content.length > hardMax) {
         throw new Error("Update blocked: content exceeds the configured hard length limit (" + hardMax + " chars).");
       }
@@ -230,7 +230,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         Type: params.type,
         Importance: params.importance,
         Confidence: params.confidence,
-        Tags: params.tags,
+        Tags: Array.isArray(params.tags) ? updateTags : undefined,
         Metadata: metadata,
       });
       if (!await confirmWrite(ctx, "Update AutoMem memory?", preview, params.approvedByUser)) {
@@ -240,7 +240,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       const result = await automemUpdate(params.memoryId, {
         content: params.content,
         type: params.type,
-        tags: Array.isArray(params.tags) ? params.tags : undefined,
+        tags: Array.isArray(params.tags) ? updateTags : undefined,
         importance: params.importance,
         confidence: params.confidence,
         metadata,

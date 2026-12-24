@@ -204,6 +204,8 @@ function defaultsWithMemoryOff(problem: string): AutoMemConfig {
 
 const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isTextList = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "string");
+
 /** Name the first setting whose type differs from its default's. "turnRecall": false
  *  or "enabled": "false" means off, so it must not end up as on. */
 function wrongType(value: any, fallback: any, name: string): string | undefined {
@@ -213,7 +215,7 @@ function wrongType(value: any, fallback: any, name: string): string | undefined 
     return Object.keys(fallback).map(k => wrongType(value[k], fallback[k], name + "." + k)).find(Boolean);
   }
   const ok = Array.isArray(fallback)
-    ? Array.isArray(value) && value.every(v => typeof v === "string")
+    ? isTextList(value)
     : typeof value === typeof fallback;
   return ok ? undefined : name;
 }
@@ -223,6 +225,10 @@ function findWrongType(raw: any): string | undefined {
     const found = wrongType(raw[section], DEFAULT_CONFIG[section], section);
     if (found) return found;
   }
+  // The two maps default to {}, so check their entries here.
+  if (!Object.values(raw.projectDetection?.folderTags ?? {}).every(isTextList)) return "projectDetection.folderTags";
+  if (!Object.values(raw.projectDetection?.gitRepoToTag ?? {}).every(v => typeof v === "string")) return "projectDetection.gitRepoToTag";
+  if (raw.mcpServerName !== undefined && !(typeof raw.mcpServerName === "string" && raw.mcpServerName.trim())) return "mcpServerName";
   if (raw.projectOverrides === undefined) return undefined;
   if (!isObject(raw.projectOverrides)) return "projectOverrides";
   return Object.values(raw.projectOverrides).map(o => wrongType(o ?? null, DEFAULT_CONFIG.turnRecall, "projectOverrides")).find(Boolean);

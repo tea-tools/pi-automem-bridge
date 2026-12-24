@@ -56,7 +56,7 @@ export function evaluateWritePolicy(input: MemoryCandidate, config: AutoMemConfi
   ]);
   const mode = ((config.writePolicy as any).mode || "propose") as WriteMode;
   const preferredMax = config.behavior.preferredContentLength || 500;
-  const hardMax = config.behavior.maxContentLength || 2000;
+  const hardMax = config.behavior.maxContentLength ?? 2000;
   const _rawMin = Number((config.writePolicy as any).minImportanceToWrite ?? 0.7);
   const minImportance = Number.isFinite(_rawMin) ? _rawMin : 0.7;
 

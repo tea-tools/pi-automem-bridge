@@ -758,7 +758,7 @@ const run = (name: string, params: any, ctx?: any) => memTools[name].execute("ti
 const writes = () => calls.filter(c => ["store_memory", "update_memory", "associate_memories"].includes(c.tool));
 const emptyServer: Handler = (tool) => tool === "tools/list"
   ? { tools: [{ name: "recall_memory" }] }
-  : { content: [{ type: "text", text: tool === "recall_memory" ? "Found 0 memories:" : "Memory stored successfully!\n\nMemory ID: 44444444-4444-4444-4444-444444444444" }] };
+  : { content: [{ type: "text", text: tool === "recall_memory" ? "Found 0 memories:" : "Memory stored: 44444444-4444-4444-4444-444444444444" }] };
 const goodDecision = { content: "Cache entries expire after one hour.", type: "Decision", tags: ["decision"], importance: 0.9 };
 
 const fakeGithub = "ghp_" + "a".repeat(30);
@@ -1233,6 +1233,36 @@ await check("P34 an indented second ID still makes a reply ambiguous", async () 
 await check("P35 tokens wrapped in Markdown underscores are found", async () => {
   const { scanForSecrets } = await import("../src/secret-scan");
   for (const v of [fakeGithub, fakeAws, "Bearer abc123def456", "sk-" + "a1".repeat(12), "postgres://u:p@h/db"]) assert.ok(scanForSecrets("_" + v + "_").length, v.slice(0, 6));
+});
+
+await check("P36 both of AutoMem's save replies give the new ID", async () => {
+  const { storedMemoryId } = await import("../src/mcp-client");
+  const id = "77777777-7777-4777-8777-777777777777";
+  for (const text of ["Memory stored: " + id, "Memory stored successfully!\n\nMemory ID: " + id]) assert.equal(storedMemoryId(text), id, text);
+});
+
+await check("P37 project maps and the server name are type-checked too", async () => {
+  const { loadConfig } = await import("../src/config");
+  for (const text of ['{"projectDetection":{"folderTags":{"work":"project:work"}}}', '{"projectDetection":{"gitRepoToTag":{"work":false}}}', '{"mcpServerName":false}', '{"mcpServerName":" "}']) {
+    await withConfig(text, () => assert.deepEqual([loadConfig().writePolicy.mode, loadConfig().turnRecall.enabled], ["off", false], text));
+  }
+});
+
+await check("P38 an update stores tags in the lowercase form recall looks for", async () => {
+  reset(emptyServer);
+  const ui = uiThatSays(true);
+  await run("automem_update_memory", { memoryId: "old", tags: ["Project:Work "] }, ui.ctx);
+  assert.deepEqual(writes()[0].args.tags, ["project:work"]);
+  assert.ok(ui.prompts[0].includes('Tags: ["project:work"]'));
+});
+
+await check("P39 credential names are matched by their last word, quickly", async () => {
+  const { scanForSecrets, scanDeep } = await import("../src/secret-scan");
+  assert.deepEqual(scanDeep({ design_token_name: "color-background-primary" }), []);
+  for (const name of ["db_password", "access_token", "password", "_api_key"]) assert.ok(scanForSecrets(name + "=" + fakeOpaque).length, name);
+  const start = Date.now();
+  scanForSecrets("_token".repeat(50000));
+  assert.ok(Date.now() - start < 500, "took " + (Date.now() - start) + "ms");
 });
 
 console.log("Review-fix regression tests passed:");

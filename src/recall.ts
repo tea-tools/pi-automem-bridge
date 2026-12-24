@@ -187,7 +187,7 @@ export async function startupRecall(config: AutoMemConfig): Promise<RecallResult
     try {
       const result = await automemRecall(query, {
         limit: config.startupRecall.limit,
-        tags: config.startupRecall.tags,
+        tags: config.startupRecall.tags.map(t => t.trim().toLowerCase()),
         tagMode: config.startupRecall.tagMode,
       }, config.startupRecall.timeoutMs);
 
