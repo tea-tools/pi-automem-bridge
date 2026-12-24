@@ -1259,7 +1259,7 @@ await check("P38 an update stores tags in the lowercase form recall looks for", 
 await check("P39 credential names are matched by their last word, quickly", async () => {
   const { scanForSecrets, scanDeep } = await import("../src/secret-scan");
   assert.deepEqual(scanDeep({ design_token_name: "color-background-primary" }), []);
-  for (const name of ["db_password", "access_token", "password", "_api_key"]) assert.ok(scanForSecrets(name + "=" + fakeOpaque).length, name);
+  for (const name of ["db_password", "access_token", "password", "_api_key", "DB_PASSWORD_2", "NPM_TOKEN2"]) assert.ok(scanForSecrets(name + "=" + fakeOpaque).length, name);
   const start = Date.now();
   scanForSecrets("_token".repeat(50000));
   assert.ok(Date.now() - start < 500, "took " + (Date.now() - start) + "ms");
