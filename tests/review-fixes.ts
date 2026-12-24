@@ -881,6 +881,105 @@ await check("P8 a prompt or dedupeQuery with a secret is not used for recall", a
   assert.ok(!JSON.stringify(calls).includes(fakeGithub));
 });
 
+
+// A pi session with a UI that answers every prompt the same way.
+function uiThatSays(answer: boolean) {
+  const prompts: string[] = [];
+  return { prompts, ctx: { hasUI: true, ui: { confirm: async (title: string, message: string) => { prompts.push(title + "\n" + message); return answer; } } } };
+}
+
+const link = { memoryId1: "first-id", memoryId2: "second-id", relationship: "RELATES_TO" };
+const needsApproval: Array<[string, any]> = [
+  ["automem_commit_memory", { ...goodDecision, category: "private" }],
+  ["automem_commit_memory", { ...goodDecision, updateMemoryId: "existing-id" }],
+  ["automem_update_memory", { memoryId: "existing-id", content: "New text" }],
+  ["automem_correct_memory", { memoryId: "existing-id", correction: "Right text", importance: 0.9 }],
+  ["automem_link_memories", link],
+];
+
+await check("P3 with a UI, pi asks even when the agent says approvedByUser", async () => {
+  for (const [name, params] of needsApproval) {
+    for (const approvedByUser of [true, false]) {
+      reset(emptyServer);
+      const no = uiThatSays(false);
+      const result = await run(name, { ...params, approvedByUser }, no.ctx);
+      assert.equal(no.prompts.length, 1, name + " asks");
+      assert.equal(result.details.cancelled, true, name + " reports the refusal");
+      assert.equal(writes().length, 0, name + " writes nothing after a no");
+      const yes = uiThatSays(true);
+      await run(name, { ...params, approvedByUser }, yes.ctx);
+      assert.ok(writes().length > 0, name + " writes after a yes");
+    }
+  }
+  reset(emptyServer);
+  const auto = uiThatSays(false);
+  await run("automem_commit_memory", goodDecision, auto.ctx);
+  assert.deepEqual([auto.prompts.length, writes().length], [0, 1], "safe-auto still saves without asking");
+});
+
+await check("P3 without a UI, approvedByUser still decides", async () => {
+  // pi's print mode has a ui object whose confirm always answers no.
+  const printMode = { hasUI: false, ui: { confirm: async () => false } };
+  for (const ctx of [undefined, printMode]) {
+    for (const [name, params] of needsApproval) {
+      reset(emptyServer);
+      await assert.rejects(() => run(name, { ...params, approvedByUser: false }, ctx), /Confirmation required/, name);
+      assert.equal(writes().length, 0);
+      await run(name, { ...params, approvedByUser: true }, ctx);
+      assert.ok(writes().length > 0, name);
+    }
+  }
+});
+
+await check("P4 commit with updateMemoryId needs approval and names the target", async () => {
+  reset(emptyServer);
+  await assert.rejects(() => run("automem_commit_memory", { ...goodDecision, updateMemoryId: "existing-id" }), /Confirmation required/);
+  assert.equal(writes().length, 0);
+  const ui = uiThatSays(true);
+  await run("automem_commit_memory", { ...goodDecision, updateMemoryId: "existing-id" }, ui.ctx);
+  assert.ok(ui.prompts[0].includes("existing-id"));
+});
+
+await check("P12 the prompt shows every field that will be written", async () => {
+  const fields = { metadata: { ticket: "T-1" }, confidence: 0.42, importance: 0.87 };
+  const ask = async (name: string, params: any) => {
+    reset(emptyServer);
+    const ui = uiThatSays(false);
+    await run(name, params, ui.ctx);
+    return ui.prompts[0];
+  };
+  const expectAll = (text: string, parts: string[]) => parts.forEach(p => assert.ok(text.includes(p), "missing " + p + " in:\n" + text));
+  expectAll(await ask("automem_commit_memory", { ...goodDecision, ...fields, category: "private", source: "my-source" }),
+    [goodDecision.content, "Decision", "source:pi", "T-1", "0.42", "0.87", "my-source", "private"]);
+  expectAll(await ask("automem_commit_memory", { ...goodDecision, ...fields, updateMemoryId: "existing-id" }), ["existing-id", "T-1", "0.42", "0.87"]);
+  expectAll(await ask("automem_update_memory", { memoryId: "existing-id", ...fields }), ["existing-id", "T-1", "0.42", "0.87"]);
+  expectAll(await ask("automem_update_memory", { memoryId: "existing-id", content: "", tags: [] }), ["Content:", "Tags:"]);
+  expectAll(await ask("automem_correct_memory", { memoryId: "existing-id", correction: "Right text", importance: 0.87, relationship: "CONTRADICTS" }),
+    ["existing-id", "Right text", "0.87", "Context", "source:pi", "CONTRADICTS"]);
+  expectAll(await ask("automem_link_memories", { ...link, strength: 0.42 }), ["first-id", "second-id", "RELATES_TO", "0.42"]);
+
+  const long = await ask("automem_update_memory", { memoryId: "existing-id", metadata: { blob: "word ".repeat(5000) } });
+  assert.ok(long.length < 6000 && /more characters not shown/.test(long), "a long field is cut and says so");
+  const forged = await ask("automem_update_memory", { memoryId: "existing-id", content: "a\nTags: fake\u001b[2J" });
+  assert.ok(!forged.includes("\nTags: fake") && !forged.includes("\u001b"), "text cannot forge a line or send terminal codes");
+});
+
+await check("P9 an explicit category cannot hide a blocked or confirm-first one", async () => {
+  const policy = (extra: any) => ({ ...DEFAULT_CONFIG, writePolicy: { ...DEFAULT_CONFIG.writePolicy, ...extra } });
+  const candidate = { ...goodDecision, type: "Decision" as const, category: "bug-fix" };
+  assert.equal(evaluateWritePolicy(candidate, policy({ blockedCategories: ["technical-decision"] })).action, "block");
+  assert.equal(evaluateWritePolicy(candidate, policy({ confirmCategories: ["technical-decision"] })).action, "confirm");
+  assert.equal(evaluateWritePolicy(candidate, DEFAULT_CONFIG).action, "auto");
+});
+
+await check("P10 an update over the length limit is refused even when it is mostly spaces", async () => {
+  reset(emptyServer);
+  await assert.rejects(() => run("automem_update_memory", { memoryId: "old", content: "a" + " ".repeat(20000) + "b", approvedByUser: true }), /length limit/);
+  assert.equal(calls.length, 0);
+  await run("automem_update_memory", { memoryId: "old", content: "line one\nline two", approvedByUser: true });
+  assert.equal(writes()[0].args.content, "line one\nline two");
+});
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");

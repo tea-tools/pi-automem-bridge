@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type MemoryType } from "../config";
 import { automemRecall, automemStore, automemUpdate, loadConfigAndActivate } from "../mcp-client";
-import { evaluateWritePolicy, formatCandidate, inferCategory, VALID_TYPES, type MemoryCandidate } from "../write-policy";
+import { confirmWrite, evaluateWritePolicy, formatCandidate, formatFields, inferCategory, VALID_TYPES, type MemoryCandidate } from "../write-policy";
 import { scanDeep, scanForSecrets } from "../secret-scan";
 import { parseSearchResults } from "../recall";
 
@@ -89,15 +89,16 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Blocked by AutoMem write policy.\n" + decision.reasons.map((r: string) => "- " + r).join("\n"));
       }
 
-      const needsConfirmation = decision.action !== "auto";
-      if (needsConfirmation && !params.approvedByUser) {
-        if (ctx && ctx.ui && typeof ctx.ui.confirm === "function") {
-          const ok = await ctx.ui.confirm("Store AutoMem memory?", formatCandidate(decision.normalized));
-          if (!ok) {
-            return { content: [{ type: "text" as const, text: "AutoMem memory write cancelled." }], details: { cancelled: true } };
-          }
-        } else {
-          throw new Error("Confirmation required before storing this memory. Re-run with approvedByUser=true only after explicit user approval.");
+      // Overwriting an existing memory always needs approval, as in automem_update_memory.
+      if (decision.action !== "auto" || params.updateMemoryId) {
+        const ok = params.updateMemoryId
+          ? await confirmWrite(ctx, "Update AutoMem memory?",
+            // An update does not change the stored source.
+            formatFields({ "Memory ID": params.updateMemoryId }) + "\n" + formatCandidate({ ...decision.normalized, source: undefined }),
+            params.approvedByUser)
+          : await confirmWrite(ctx, "Store AutoMem memory?", formatCandidate(decision.normalized), params.approvedByUser);
+        if (!ok) {
+          return { content: [{ type: "text" as const, text: "AutoMem memory write cancelled." }], details: { cancelled: true } };
         }
       }
 
@@ -205,7 +206,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       // mode === "off" handled above.) Importance is intentionally not gated
       // here since updates legitimately leave it unchanged.
       const hardMax = (config.behavior && config.behavior.maxContentLength) || 2000;
-      if (typeof params.content === "string" && params.content.replace(/\s+/g, " ").trim().length > hardMax) {
+      if (typeof params.content === "string" && params.content.length > hardMax) {
         throw new Error("Update blocked: content exceeds the configured hard length limit (" + hardMax + " chars).");
       }
       const blockedCats = new Set((config.writePolicy.blockedCategories || []).map((c: string) => String(c).toLowerCase().trim()));
@@ -220,21 +221,17 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Update blocked: the update maps to a write-policy blocked category.");
       }
 
-      if (!params.approvedByUser) {
-        if (ctx && ctx.ui && typeof ctx.ui.confirm === "function") {
-          const preview = [
-            "Memory ID: " + params.memoryId,
-            params.content ? "New content: " + params.content : null,
-            params.type ? "Type: " + params.type : null,
-            params.tags ? "Tags: " + params.tags.join(", ") : null,
-          ].filter(Boolean).join("\n");
-          const ok = await ctx.ui.confirm("Update AutoMem memory?", preview);
-          if (!ok) {
-            return { content: [{ type: "text" as const, text: "AutoMem memory update cancelled." }], details: { cancelled: true } };
-          }
-        } else {
-          throw new Error("Confirmation required before updating this memory. Re-run with approvedByUser=true only after explicit user approval.");
-        }
+      const preview = formatFields({
+        "Memory ID": params.memoryId,
+        Content: params.content,
+        Type: params.type,
+        Importance: params.importance,
+        Confidence: params.confidence,
+        Tags: params.tags,
+        Metadata: params.metadata,
+      });
+      if (!await confirmWrite(ctx, "Update AutoMem memory?", preview, params.approvedByUser)) {
+        return { content: [{ type: "text" as const, text: "AutoMem memory update cancelled." }], details: { cancelled: true } };
       }
 
       const result = await automemUpdate(params.memoryId, {

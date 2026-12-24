@@ -13,6 +13,11 @@
 - The scan for secrets and personal data now also covers `source`, uppercase keys in tags, and credentials inside JSON or nested metadata such as `{"password": "…"}`. Two harmless tags next to each other no longer count as a credential.
 - Prompts that look like they contain a secret or personal data are no longer sent to AutoMem for automatic recall. The same goes for `dedupeQuery`, where the duplicate check is skipped.
 - `automem_update_memory` refuses an unknown memory type instead of sending it on.
+- When a save, update, correction or link needs approval and pi has a UI, pi now always asks you, even if the agent says you already approved. Corrections and links used to rely on the agent's word alone. Without a UI, the agent's word still decides.
+- `automem_commit_memory` with `updateMemoryId` now needs approval, like `automem_update_memory`. In `safe-auto` mode it could overwrite a memory without asking.
+- The approval prompt shows everything that will be written, including metadata, importance, confidence and source.
+- `blockedCategories` and `confirmCategories` also apply to the category worked out from a memory's type and tags, so a different `category` can't get around them.
+- The length limit on `automem_update_memory` counts spaces and line breaks.
 - README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
 - README: corrected how approval, project matching and the security checks work. Added the minimum pi version, and update and remove commands.
 - `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.

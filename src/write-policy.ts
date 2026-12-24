@@ -89,25 +89,55 @@ export function evaluateWritePolicy(input: MemoryCandidate, config: AutoMemConfi
 }
 
 export function formatCandidate(candidate: MemoryCandidate): string {
-  return (
-    "Content: " + candidate.content + "\n" +
-    "Type: " + candidate.type + "\n" +
-    "Importance: " + candidate.importance + "\n" +
-    "Tags: " + (candidate.tags.join(", ") || "(none)") + "\n" +
-    "Category: " + (candidate.category || "(inferred)")
-  );
+  return formatFields({
+    Content: candidate.content,
+    Type: candidate.type,
+    Importance: candidate.importance,
+    Confidence: candidate.confidence,
+    Tags: candidate.tags,
+    Category: candidate.category,
+    Source: candidate.source,
+    Metadata: candidate.metadata,
+  });
+}
+
+const MAX_FIELD_PREVIEW = 4000;
+
+/** One line per field that is set. Values are JSON so text can't forge another
+ *  line or send terminal codes, and a cut value says how much is missing. */
+export function formatFields(fields: Record<string, unknown>): string {
+  return Object.entries(fields).filter(([, value]) => value !== undefined).map(([name, value]) => {
+    const text = JSON.stringify(value).replace(/[\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
+      c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    const hidden = text.length - MAX_FIELD_PREVIEW;
+    return name + ": " + (hidden > 0 ? text.slice(0, MAX_FIELD_PREVIEW) + "... (" + hidden + " more characters not shown)" : text);
+  }).join("\n");
+}
+
+/** Get approval for a write. Returns false if the user says no. */
+export async function confirmWrite(ctx: any, title: string, preview: string, approvedByUser?: boolean): Promise<boolean> {
+  if (ctx?.hasUI) return ctx.ui.confirm(title, preview);
+  // shortcut: without a UI the agent's own flag is all there is, replace if pi adds a host-issued approval
+  if (approvedByUser) return true;
+  throw new Error("Confirmation required: " + title + " Re-run with approvedByUser=true only after explicit user approval.\n\n" + preview);
 }
 
 function normalizeCategory(c: string): string { return c.toLowerCase().trim(); }
 
+// The inferred category counts even when an explicit one is given, so a
+// harmless label can't get around a blocked or confirm-first category.
+function policyCategories(candidate: MemoryCandidate): string[] {
+  return [candidate.category || "", inferCategory(candidate.type, candidate.tags), ...candidate.tags];
+}
+
 function isBlockedCategory(candidate: MemoryCandidate, config: AutoMemConfig): boolean {
   const blocked = new Set((config.writePolicy.blockedCategories || []).map(normalizeCategory));
-  return blocked.has(candidate.category || "") || candidate.tags.some(t => blocked.has(t));
+  return policyCategories(candidate).some(c => blocked.has(c));
 }
 
 function isConfirmCategory(candidate: MemoryCandidate, config: AutoMemConfig): boolean {
   const confirm = new Set((config.writePolicy.confirmCategories || []).map(normalizeCategory));
-  return confirm.has(candidate.category || "") || candidate.tags.some(t => confirm.has(t));
+  return policyCategories(candidate).some(c => confirm.has(c));
 }
 
 function isAutoCategory(candidate: MemoryCandidate, config: AutoMemConfig): boolean {
