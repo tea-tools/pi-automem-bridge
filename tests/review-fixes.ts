@@ -1015,6 +1015,43 @@ await check("P2 a config that is missing, unreadable or broken turns writes and 
   }
 });
 
+await check("P15 preflight names the kind of secret it found, never the value", async () => {
+  if (process.platform === "win32") return; // the npm stand-in below is a shell script
+  const { spawnSync } = await import("node:child_process");
+  const { copyFileSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "automem-preflight-"));
+  mkdirSync(join(dir, "scripts"));
+  mkdirSync(join(dir, "bin"));
+  copyFileSync("scripts/preflight.mjs", join(dir, "scripts", "preflight.mjs"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0" }));
+  writeFileSync(join(dir, "leak.txt"), "key " + fakeAws + "\n");
+  // Stand-ins, so this stays offline and does not run the suite again.
+  writeFileSync(join(dir, "bin", "npm"), '#!/bin/sh\n[ "$1" = pack ] && echo \'[{"files":[{"path":"leak.txt"}]}]\'\nexit 0\n', { mode: 0o755 });
+  const leakedEmail = ["someone", "gmail.com"].join("@");
+  writeFileSync(join(dir, "bin", "git"), '#!/bin/sh\n[ "$1" = log ] && echo ' + leakedEmail + "\nexit 0\n", { mode: 0o755 });
+  const r = spawnSync(process.execPath, ["scripts/preflight.mjs"], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, PATH: join(dir, "bin") + ":" + process.env.PATH },
+  });
+  const output = r.stdout + r.stderr;
+  assert.equal(r.status, 1, "preflight still fails");
+  assert.match(output, /leak\.txt: aws key/);
+  assert.match(output, /personal email/);
+  assert.ok(!output.includes(fakeAws), "the key is not printed");
+  assert.ok(!output.includes(leakedEmail), "the email is not printed");
+});
+
+await check("P16 the live test only ever picks the memory it stored", async () => {
+  const { findOwnMemoryId } = await import("./live-memory-id");
+  const mine = "55555555-5555-4555-8555-555555555555";
+  const other = "66666666-6666-4666-8666-666666666666";
+  const marker = "live write 200";
+  const recall = (...items: Array<[string, string]>) => JSON.stringify({ results: items.map(([id, content]) => ({ id, memory: { content } })) });
+  assert.equal(findOwnMemoryId("Stored. ID: " + mine, "", marker), mine, "id from the store response");
+  assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."], [mine, "x live write 200. y"]), marker), mine, "skips another run's memory");
+  assert.equal(findOwnMemoryId("Stored.", recall([other, "live write 100."]), marker), null, "no match, no id");
+  assert.equal(findOwnMemoryId("Stored " + mine + ", related to " + other, recall([mine, "live write 200."]), marker), mine, "ambiguous store response falls back to the marker");
+});
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");

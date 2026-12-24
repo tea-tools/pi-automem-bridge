@@ -219,6 +219,12 @@ import { registerRelationshipTools } from "../src/tools/relationship-tools";
 // ---------------------------------------------------------------------------
 
 (async () => {
+  // Use a known config, not the developer's own: mode "off" would fail these first.
+  const configPath = join(mkdtempSync(join(tmpdir(), "automem-gate-test-")), "automem.json");
+  writeFileSync(configPath, "{}", "utf8");
+  const oldEnv = process.env.AUTOMEM_CONFIG_PATH;
+  process.env.AUTOMEM_CONFIG_PATH = configPath;
+
   // Collect tools registered by registerRelationshipTools
   const tools: Record<string, any> = {};
   registerRelationshipTools({
@@ -255,6 +261,9 @@ import { registerRelationshipTools } from "../src/tools/relationship-tools";
     /Blocked by AutoMem write policy/,
     "correct_memory throws when write policy blocks",
   );
+
+  if (oldEnv === undefined) delete process.env.AUTOMEM_CONFIG_PATH;
+  else process.env.AUTOMEM_CONFIG_PATH = oldEnv;
 })().catch(e => { console.error(e); process.exit(1); });
 
 // UUID extraction regex — replicated from relationship-tools.ts

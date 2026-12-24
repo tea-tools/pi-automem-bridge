@@ -2,22 +2,7 @@ import assert from "node:assert/strict";
 
 import { registerMemoryTools } from "../src/tools/memory-tools";
 import { automemDelete, automemRecall } from "../src/mcp-client";
-
-function extractMemoryId(text: string): string | null {
-  // Try JSON block first
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    try {
-      const parsed = JSON.parse(jsonMatch[0]);
-      return parsed.memory_id || parsed.id || parsed.memoryId || null;
-    } catch {
-      // fall through
-    }
-  }
-  // Fallback: UUID pattern after a known key
-  const idMatch = text.match(/(?:memory_id|memoryId|id)["':\s]+([0-9a-fA-F-]{36})/i);
-  return idMatch ? idMatch[1] : null;
-}
+import { findOwnMemoryId } from "./live-memory-id";
 
 async function main() {
   const tools: Record<string, any> = {};
@@ -50,14 +35,14 @@ async function main() {
   assert.doesNotMatch(commit.content[0].text, /DUPLICATE_DETECTED/, "first commit should not detect a duplicate");
   assert.doesNotMatch(commit.content[0].text, /Blocked/, "first commit should not be blocked");
 
-  // Recall the memory and get its ID
-  let memoryId: string | null = null;
+  // Get the ID from the store response, so cleanup runs even if recall fails
+  let memoryId = findOwnMemoryId(commit.content[0].text, "", unique);
   try {
     const recall = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
     const recallText = recall.content?.[0]?.text || "";
-    assert.match(recallText, /Temporary AutoMem live write test/i, "stored memory should be recallable");
-    memoryId = extractMemoryId(recallText);
-    assert.ok(memoryId, "recall response should include memory ID for update/delete");
+    assert.ok(recallText.includes(unique), "stored memory should be recallable");
+    memoryId ??= findOwnMemoryId("", recallText, unique);
+    assert.ok(memoryId, "store or recall response should include this run's memory ID for update/delete");
 
     // ── 2. Dedupe detection ─────────────────────────────────────────────────
     // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED
@@ -116,7 +101,7 @@ async function main() {
 
   const afterDelete = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
   const afterText = afterDelete.content?.[0]?.text || "";
-  assert.doesNotMatch(afterText, /Temporary AutoMem live write test/i, "memory should be gone after delete");
+  assert.ok(!afterText.includes(unique), "memory should be gone after delete");
 
   console.log("Phase 2 live write test passed:");
   console.log("- committed memory (dedupe skipped)");
