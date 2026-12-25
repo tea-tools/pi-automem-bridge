@@ -78,10 +78,10 @@ export default function (pi: ExtensionAPI) {
     const displayRecall = config.behavior.displayRecall || "summary";
     const displayFull = displayRecall === "full";
 
-    if (displayRecall === "summary" && (newStartup.count > 0 || turnResult.count > 0)) {
+    if (displayRecall === "summary" && (newStartup.text || turnResult.text)) {
       const parts: string[] = [];
-      if (newStartup.count > 0) parts.push("startup " + newStartup.count);
-      if (turnResult.count > 0) parts.push("turn " + turnResult.count);
+      if (newStartup.text) parts.push("startup " + newStartup.count);
+      if (turnResult.text) parts.push("turn " + turnResult.count);
       const projectPart = project.projectLabel ? " [" + project.projectLabel + "]" : "";
       ctx.ui.notify("AutoMem recalled" + projectPart + ": " + parts.join(", "), "info");
     }

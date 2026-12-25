@@ -415,7 +415,7 @@ Controls how much of the recalled context shows in chat. The model receives the 
 
 ### Recall timeouts
 
-Recall is best-effort context enrichment, so it runs on a short, bounded timeout instead of the full MCP request timeout — a slow or unreachable AutoMem server means no memories for that prompt, not a failed one. The limit applies to each search, and startup queries run one after another. Tune with `turnRecall.timeoutMs` (default `8000`) and `startupRecall.timeoutMs` (default `15000`).
+Recall is best-effort context enrichment, so it runs on a short, bounded timeout instead of the full MCP request timeout — a slow or unreachable AutoMem server means no new memories for that prompt, not a failed one. Memories already found at session start still go to your model. The limit applies to each search, and startup queries run one after another. Tune with `turnRecall.timeoutMs` (default `8000`) and `startupRecall.timeoutMs` (default `15000`).
 
 The bridge performs an eager health check at session start to warm the AutoMem connection. If that early check races startup and misses, later turns retry with a short timeout and run the missed startup recall after AutoMem recovers. `/automem-status` is useful for manual diagnostics.
 

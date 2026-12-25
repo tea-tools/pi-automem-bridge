@@ -1329,6 +1329,8 @@ await check("P42 startup memories don't depend on the search for the prompt", as
   assert.equal(times((await s.send("nothing found"))?.systemPrompt, "likes tea"), 1, "nothing found");
   turn = { content: [{ type: "text", text: "down" }], isError: true };
   assert.equal(times((await s.send("search fails"))?.systemPrompt, "likes tea"), 1, "search fails");
+  const throwsInScan: any = { trim: () => "x", toLowerCase: () => "x", toString() { throw new Error("boom"); } };
+  assert.equal(times((await s.send(throwsInScan))?.systemPrompt, "likes tea"), 1, "search throws");
   assert.deepEqual(s.notices, ["AutoMem recalled: startup 1"], "no notice when nothing is new");
 });
 
@@ -1337,6 +1339,7 @@ await check("P43 full: shown in chat once, given to pi with every prompt", async
   const first = await s.send("one");
   const second = await s.send("two");
   assert.deepEqual([times(first.message.content, "likes tea"), times(second.message.content, "likes tea")], [1, 0]);
+  assert.deepEqual([first, second].map(r => times(r.message.content, "turn fact")), [1, 1]);
   assert.deepEqual([first, second].map(r => times(r.systemPrompt, "likes tea")), [1, 1]);
   assert.deepEqual([first, second].map(r => times(r.systemPrompt, "turn fact")), [0, 0], "turn memories stay in the message");
   assert.equal((await s.send(""))?.message, undefined, "no empty message");
@@ -1363,6 +1366,13 @@ await check("P45 startup memories don't leak into the next session", async () =>
   await s.stop();
   await s.start({ startupRecall: { enabled: false }, turnRecall: { enabled: false } });
   assert.deepEqual(await s.send("two"), {});
+});
+
+await check("P46 memories that don't fit the size limit aren't announced", async () => {
+  const s = await startSession({ startupRecall: { showStatus: false, maxBytes: 0 }, turnRecall: { maxBytes: 0 } }, () => undefined);
+  s.notices.length = 0;
+  assert.deepEqual(await s.send("one"), {});
+  assert.deepEqual(s.notices, []);
 });
 
 console.log("Review-fix regression tests passed:");
