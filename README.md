@@ -6,7 +6,7 @@
 
 > **AutoMem is the memory. This bridge ensures pi actually uses it.**
 
-A [pi](https://github.com/earendil-works/pi) extension that recalls your AutoMem memories automatically, and blocks new ones that contain secrets or personal data. Works with **local or hosted** AutoMem.
+A [pi](https://github.com/earendil-works/pi) extension that recalls your AutoMem memories automatically, and checks new ones for secrets and personal data before saving them. Works with **local or hosted** AutoMem.
 
 ```bash
 pi install npm:pi-automem-bridge
@@ -25,10 +25,10 @@ pi install npm:pi-automem-bridge
 
 Plenty of agents can store a memory. Far fewer look one up when it counts, or check what they're saving. This extension makes pi do both:
 
-- **Automatic recall** — pi starts each session with your preferences and working style. Then, for each prompt, AutoMem finds the few memories that match what you're asking about, and pi sees only those.
+- **Automatic recall** — when a session starts, the extension looks up your preferences, working style and environment. Then, with each prompt, it searches AutoMem and gives pi the few memories most related to it.
 - **Checks before saving** — new memories are scanned for secrets and personal data, then checked against your write policy and for duplicates.
 - **Local or hosted AutoMem** — connect to a web address (Railway or Docker) or to a local `mcp-automem` process. The extension works out which from your `mcp.json`.
-- **Per-project recall** — optional: map your repos or folders to tags, and the recall for each prompt looks only at that project's memories.
+- **Per-project recall** — optional: map your repos or folders to tags, and the search for each prompt is narrowed to that project's memories.
 
 > The storage and the recall/similarity intelligence are [AutoMem](https://github.com/verygoodplugins/automem)'s. This package is the guardrail-and-automation layer that makes them automatic inside pi.
 
@@ -39,7 +39,7 @@ Plenty of agents can store a memory. Far fewer look one up when it counts, or ch
 Once installed, the bridge connects to AutoMem over whichever transport your `mcp.json` declares — a remote HTTP endpoint or a local subprocess — then hooks into pi's session lifecycle:
 
 - **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, and runs your startup recall queries. pi gets the results along with your first prompt.
-- **With each prompt** it searches AutoMem using your prompt and the detected project, and gives pi the memories it finds.
+- **With each prompt** it searches AutoMem using your prompt and any project it detects, and gives pi as many of the results as fit the size limit.
 - **When the agent writes a memory** it is tidied, scanned for secrets, and checked against your write policy. pi asks you if the policy says so, then the memory is compared with existing ones and saved.
 - **Relationship tools** let the agent link memories or record corrections with provenance, building a connected graph over time.
 
@@ -47,9 +47,9 @@ Once installed, the bridge connects to AutoMem over whichever transport your `mc
 
 Recall works by searching your AutoMem server, so text leaves pi automatically:
 
-- **Your prompts.** Each prompt is used as a search. If the scan finds a secret or personal data in it, that prompt isn't sent and gets no recall.
+- **Your prompts.** Each prompt is used as a search, including the text of any skill or template it runs and the label of any project it detects. If the scan finds a secret or personal data, the prompt isn't sent to AutoMem. Your model still gets it.
 - **New memories.** Their text is sent to look for similar ones, unless the scan or your write policy blocks them. A preview does this before you've approved anything.
-- **Startup searches.** Your `startupRecall` queries run once per session.
+- **Startup searches.** Your `startupRecall` queries run once per session, and again if one fails.
 
 All of it goes to the server in your `mcp.json`. The memories that come back become part of what your model provider sees, and can be saved in pi's own session files. To turn any of it off, see [Turning things off](#turning-things-off).
 
@@ -109,7 +109,7 @@ pi loads the extension the next time it starts. If your `mcp.json` already has a
 
 ### 2. Set your token as an environment variable
 
-Keep your AutoMem token in an environment variable and reference it from `mcp.json` rather than pasting it in plain text. The bridge resolves `${VAR}` references in **both** transports — the HTTP `headers` block *and* the stdio `env` block — so one env var works either way.
+Keep your AutoMem token in an environment variable and reference it from `mcp.json` rather than pasting it in plain text. The bridge resolves `${VAR}` references in **both** transports — the HTTP `Authorization` header *and* the stdio `env` block — so one env var works either way.
 
 The examples below call it `AUTOMEM_TOKEN`. Any name works, as long as you use the same one in step 3. These commands leave the token in plain text in your shell history and in your profile or Windows user settings. If you already load secrets another way, use that instead.
 
@@ -119,7 +119,7 @@ setx AUTOMEM_TOKEN "paste-your-token-here"
 ```
 `setx` persists the variable for all future sessions. **Open a new terminal window after running it** — the current window will not see the new value.
 
-**macOS / Linux** — for Bash, use `~/.bashrc` in both lines:
+**macOS / Linux** — for Bash, use `~/.bash_profile` (macOS) or `~/.bashrc` (Linux) in both lines:
 ```bash
 echo 'export AUTOMEM_TOKEN="paste-your-token-here"' >> ~/.zshrc
 source ~/.zshrc
@@ -150,6 +150,8 @@ Open pi and say (HTTP endpoint):
 For a local process, ask pi to use the local example below instead.
 
 **Or edit the file yourself:**
+
+On Windows, `~` is your user folder, so the file is `%USERPROFILE%\.pi\agent\mcp.json`.
 
 *HTTP — no mcp.json yet* — create `~/.pi/agent/mcp.json`:
 
@@ -205,7 +207,7 @@ The bridge detects the transport automatically: `url` → HTTP, `command` → st
 
 Close pi, open it from a new terminal so it sees the token, then:
 
-1. Run `/automem-status`. It should say `AutoMem: healthy`.
+1. Run `/automem-status`. It should say `AutoMem: healthy`. If not, check the server name, address and token.
 2. Run `/automem-recall working style`. It shows the start of AutoMem's raw answer. An empty `results` list is normal on a new server.
 
 Recall is now automatic. By default, pi saves memories labeled as technical decisions, patterns, bug fixes or tooling lessons by itself, and asks about the rest. Say *"remember this"* whenever you want something kept.
@@ -238,10 +240,19 @@ The [Configuration reference](#configuration-reference) below covers each sectio
 
 ## Update or remove
 
+To update:
+
 ```bash
 pi update npm:pi-automem-bridge
+```
+
+To remove:
+
+```bash
 pi remove npm:pi-automem-bridge
 ```
+
+Restart pi afterwards.
 
 On pi 0.79.7 and newer, `pi update` on its own updates only pi, not its extensions. Removing the package leaves your memories, `mcp.json`, `automem.json` and token variable in place.
 
@@ -333,9 +344,9 @@ Lower `dedupeMinScore` to catch looser duplicates, or raise it to flag only near
 
 What the extension checks, and where it stops:
 
-- **Secrets and personal data are blocked.** The text, tags, source and metadata of new memories, updates and corrections are scanned for credentials (API keys, bearer tokens, private keys, AWS keys, connection strings) and basic personal data (email addresses, US SSNs). A match **blocks the write**, and the agent is told only the *kind* of thing found, never the value. The scanner matches common patterns, so it can miss short passwords and unusual formats. `/automem-recall` sends what you type without scanning it.
+- **Secrets and personal data it recognizes are blocked.** The text, tags, source and metadata of new memories, updates and corrections are scanned for credentials (API keys, bearer tokens, private keys, AWS keys, connection strings) and basic personal data (email addresses, US SSNs). A match **blocks the write**, and the agent is told only the *kind* of thing found, never the value. The scanner matches common patterns, so it can miss short passwords and unusual formats. `/automem-recall` sends what you type without scanning it.
 - **Nothing is sent over plain HTTP to another machine.** The bridge connects only to `https://` addresses or `http://` on your own machine (`localhost` / `127.0.0.1` / `::1`), and it doesn't follow redirects. A local `npx` process makes its own connection, so use `https://` in `AUTOMEM_API_URL` too.
-- **Recalled memory is treated as untrusted data.** Memories are injected into the system prompt inside explicit fences that tell the model to treat the content as reference data, not instructions, and any text trying to forge those fences is stripped first. This lowers the risk of a malicious memory steering pi, but can't rule it out.
+- **Recalled memory is treated as untrusted data.** Memories are given to the model inside explicit fences that tell the model to treat the content as reference data, not instructions, and any text trying to forge those fences is stripped first. This lowers the risk of a malicious memory steering pi, but can't rule it out.
 - **Saves follow your write policy.** The default `safe-auto` mode saves only the categories you list and needs approval for anything else; `confirm-all`, `propose`, and `off` tighten that further. Blocked categories and a minimum-importance threshold keep noise and sensitive classes out. See [Write policy](#write-policy).
 - **On Windows, local commands are checked for shell injection.** Stdio MCP servers are spawned through `cmd.exe` to resolve `.cmd` shims; the bridge rejects any command or argument containing shell metacharacters first, so an entry in `mcp.json` can't add a second command to the same line. Anyone who can edit that file can still choose which program runs.
 
@@ -391,7 +402,7 @@ The bridge performs an eager health check at session start to warm the AutoMem c
 
 ### Project detection
 
-`projectDetection` scopes turn recall to the active project by tagging queries with a project identifier. The bridge walks up the directory tree from `cwd`, checks every Git remote URL against your `gitRepoToTag` map, then folder names against `folderTags`, then looks for a `gitRepoToTag` name in your prompt. If nothing matches, recall covers all your memories.
+`projectDetection` scopes turn recall to the active project by tagging queries with a project identifier. The bridge walks up the directory tree from `cwd`, checks every Git remote URL against your `gitRepoToTag` map, then folder names against `folderTags`, then looks for a `gitRepoToTag` name in your prompt. If nothing matches, the search isn't narrowed to a project.
 
 This narrows only the recall for each prompt. It doesn't tag new memories or limit startup recall and `/automem-recall`, so it doesn't keep projects apart.
 
@@ -411,7 +422,7 @@ This narrows only the recall for each prompt. It doesn't tag new memories or lim
 }
 ```
 
-Tags stored by the bridge are lowercased; recall filters match on the same lowercased value.
+The bridge saves tags in lowercase, so use lowercase tags in your config.
 
 ---
 
