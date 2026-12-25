@@ -6,7 +6,7 @@
 
 > **AutoMem is the memory. This bridge ensures pi actually uses it.**
 
-A [pi](https://github.com/earendil-works/pi) extension that recalls your AutoMem memories automatically, and checks new ones for secrets and personal data before saving them. Works with **local or hosted** AutoMem.
+[AutoMem](https://github.com/verygoodplugins/automem) stores your memories, but [pi](https://github.com/earendil-works/pi) has to decide to use them. This extension does the searching itself, with every prompt, and checks each memory it saves for secrets and personal data. Works with **local or hosted** AutoMem.
 
 ```bash
 pi install npm:pi-automem-bridge
@@ -40,16 +40,20 @@ To do it yourself, follow [Setup](#setup).
 
 ---
 
-## Why pi-automem-bridge
+## What it adds to AutoMem
 
-Plenty of agents can store a memory. Far fewer look one up when it counts, or check what they're saving. This extension makes pi do both:
+pi can use AutoMem's tools through an MCP adapter, but then pi has to decide when to search. This extension does it for pi:
 
-- **Automatic recall** — when a session starts, the extension looks up your preferences, working style and environment. Then, with each prompt, it searches AutoMem and gives pi the few memories most related to it.
-- **Checks before saving** — new memories are scanned for secrets and personal data, then checked against your write policy and for duplicates.
-- **Local or hosted AutoMem** — connect to a web address (Railway or Docker) or to a local `mcp-automem` process. The extension works out which from your `mcp.json`.
-- **Per-project recall** — optional: map your repos or folders to tags, and the search for each prompt is narrowed to that project's memories.
+| | AutoMem's tools alone | With pi-automem-bridge |
+|---|---|---|
+| **Starting a session** | pi searches if it decides to | Searches for your preferences, working style and environment, and keeps them for the whole session |
+| **Each prompt** | pi searches if it decides to | Searches every time, unless the prompt seems to contain a secret or personal data, and adds the few most related memories it finds |
+| **Saving a memory** | Checks the length, not for secrets | Blocks secrets and personal data it finds, applies your write policy, and can look for duplicates and ask you first |
+| **Projects** | pi can filter by tag | Optional: map repos or folders to tags, to narrow each prompt's search |
+| **Connecting** | Needs an MCP adapter | Connects by itself, to a web address or a local `mcp-automem` process |
 
-> The storage and the recall/similarity intelligence are [AutoMem](https://github.com/verygoodplugins/automem)'s. This package is the guardrail-and-automation layer that makes them automatic inside pi.
+- **It works with AutoMem, not instead of it.** You still need an AutoMem server. Storing and matching memories is AutoMem's work.
+- **The checks cover the extension's own save tools.** If AutoMem's tools are also connected through an adapter, memories saved with those skip these checks.
 
 ---
 
