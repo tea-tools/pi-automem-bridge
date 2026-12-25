@@ -162,7 +162,8 @@ async function main() {
   const full = await runExtensionOnce("full");
   assert.ok(full.result?.message?.content?.includes("AutoMem"), "full mode should inject a visible message");
   assert.equal(full.result?.message?.display, true, "full mode message should be visible");
-  assert.equal(full.result?.systemPrompt, undefined, "full mode should not use hidden system prompt injection");
+  assert.ok(full.result?.systemPrompt?.includes("AutoMem Startup Recall"), "full mode keeps startup memories in the system prompt");
+  assert.ok(!full.result?.systemPrompt?.includes("AutoMem Turn Recall"), "full mode shows turn memories only in the message");
 
   console.log("Phase 1 smoke tests passed:");
   console.log("- health + manual recall");

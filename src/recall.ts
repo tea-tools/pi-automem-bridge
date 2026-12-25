@@ -5,6 +5,7 @@
  */
 
 import { automemRecall } from "./mcp-client";
+import { scanForSecrets } from "./secret-scan";
 import type { AutoMemConfig } from "./config";
 import type { ProjectDetection } from "./project-detect";
 
@@ -186,7 +187,7 @@ export async function startupRecall(config: AutoMemConfig): Promise<RecallResult
     try {
       const result = await automemRecall(query, {
         limit: config.startupRecall.limit,
-        tags: config.startupRecall.tags,
+        tags: config.startupRecall.tags.map(t => t.trim().toLowerCase()),
         tagMode: config.startupRecall.tagMode,
       }, config.startupRecall.timeoutMs);
 
@@ -236,6 +237,12 @@ export async function turnRecall(
   const query = project.projectLabel
     ? prompt + " " + project.projectLabel
     : prompt;
+
+  const findings = scanForSecrets(query);
+  if (findings.length > 0) {
+    console.warn("[automem] turn recall skipped: the prompt may contain a secret or personal data (" + findings.map(f => f.kind).join(", ") + ")");
+    return { text: "", count: 0, truncated: false };
+  }
 
   const tags: string[] = [];
   if (project.projectTag) {

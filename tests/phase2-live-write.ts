@@ -1,23 +1,8 @@
 import assert from "node:assert/strict";
 
 import { registerMemoryTools } from "../src/tools/memory-tools";
-import { automemDelete, automemRecall } from "../src/mcp-client";
-
-function extractMemoryId(text: string): string | null {
-  // Try JSON block first
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    try {
-      const parsed = JSON.parse(jsonMatch[0]);
-      return parsed.memory_id || parsed.id || parsed.memoryId || null;
-    } catch {
-      // fall through
-    }
-  }
-  // Fallback: UUID pattern after a known key
-  const idMatch = text.match(/(?:memory_id|memoryId|id)["':\s]+([0-9a-fA-F-]{36})/i);
-  return idMatch ? idMatch[1] : null;
-}
+import { automemDelete, automemRecall, storedMemoryId } from "../src/mcp-client";
+import { parseSearchResults } from "../src/recall";
 
 async function main() {
   const tools: Record<string, any> = {};
@@ -31,8 +16,15 @@ async function main() {
   assert.ok(tools.automem_commit_memory, "automem_commit_memory should be registered");
   assert.ok(tools.automem_update_memory, "automem_update_memory should be registered");
 
-  const unique = "pi-automem-core live write cleanup " + Date.now();
+  const unique = "pi-automem-core live write cleanup " + crypto.randomUUID();
   const content = `Temporary AutoMem live write test. ${unique}. This verifies commit and cleanup paths for the pi extension.`;
+
+  // Only memories that carry this run's marker. AutoMem's reply repeats the query, so read the results.
+  const findAll = async () => {
+    const r = await automemRecall(unique, { limit: 10, tags: ["test:pi-automem-core"], tagMode: "any" });
+    return parseSearchResults(r.content?.[0]?.text || "").filter(m => m.id && m.content.includes(unique));
+  };
+  const findStored = async () => (await findAll())[0];
 
   // ── 1. Initial commit ────────────────────────────────────────────────────
   const commit = await tools.automem_commit_memory.execute("test", {
@@ -50,17 +42,20 @@ async function main() {
   assert.doesNotMatch(commit.content[0].text, /DUPLICATE_DETECTED/, "first commit should not detect a duplicate");
   assert.doesNotMatch(commit.content[0].text, /Blocked/, "first commit should not be blocked");
 
-  // Recall the memory and get its ID
   let memoryId: string | null = null;
   try {
-    const recall = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
-    const recallText = recall.content?.[0]?.text || "";
-    assert.match(recallText, /Temporary AutoMem live write test/i, "stored memory should be recallable");
-    memoryId = extractMemoryId(recallText);
-    assert.ok(memoryId, "recall response should include memory ID for update/delete");
+    // A new memory scores low until it is indexed; wait for that before the duplicate check.
+    let own: { id: string; score?: number } | undefined;
+    for (let i = 0; i < 30 && (own?.score ?? 0) < 0.85; i++) {
+      if (i) await new Promise(ok => setTimeout(ok, 1000));
+      own = (await findStored()) ?? own;
+    }
+    assert.ok(own, "stored memory should be recallable");
+    memoryId = own.id;
+    assert.equal(storedMemoryId(commit.content[0].text), memoryId, "the store response names the stored memory");
 
     // ── 2. Dedupe detection ─────────────────────────────────────────────────
-    // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED
+    // Store same content again with dedupe enabled — should surface DUPLICATE_DETECTED.
     const dedupeCommit = await tools.automem_commit_memory.execute("test", {
       content,
       type: "Context",
@@ -111,12 +106,17 @@ async function main() {
 
   } finally {
     // ── 5. Cleanup ────────────────────────────────────────────────────────
-    if (memoryId) await automemDelete(memoryId);
+    // Delete only what recall shows with this run's marker; try again for copies not indexed yet.
+    let left = await findAll();
+    for (let i = 0; i < 10 && (left.length || i < 3); i++) {
+      for (const m of left) await automemDelete(m.id);
+      await new Promise(ok => setTimeout(ok, 1000));
+      left = await findAll();
+    }
+    if (left.length || !memoryId) console.error("Check AutoMem for a leftover test memory containing: " + unique);
   }
 
-  const afterDelete = await automemRecall(unique, { limit: 3, tags: ["test:pi-automem-core"], tagMode: "any" });
-  const afterText = afterDelete.content?.[0]?.text || "";
-  assert.doesNotMatch(afterText, /Temporary AutoMem live write test/i, "memory should be gone after delete");
+  assert.equal(await findStored(), undefined, "memory should be gone after delete");
 
   console.log("Phase 2 live write test passed:");
   console.log("- committed memory (dedupe skipped)");

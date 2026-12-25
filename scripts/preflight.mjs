@@ -64,7 +64,7 @@ try {
 try {
   const emails = sh("git log -1 --format=%ce%n%ae").split("\n");
   const leak = emails.find((e) => /@(gmail|outlook|hotmail|yahoo|proton|icloud)/i.test(e));
-  if (leak) fail("HEAD commit exposes a personal email (" + leak + ") — use the GitHub noreply");
+  if (leak) fail("HEAD commit exposes a personal email — use the GitHub noreply");
   else pass("HEAD commit email is privacy-safe (" + emails.join(", ") + ")");
 } catch { fail("could not read HEAD commit email"); }
 
@@ -129,8 +129,8 @@ try {
     if (!existsSync(abs)) continue;
     const content = readFileSync(abs, "utf8");
     for (const { kind, re } of SECRET_PII) {
-      const m = content.match(re);
-      if (m) hits.push(rel + ": " + kind + " (" + m[0].slice(0, 40) + ")");
+      // Name the kind only: this output ends up in terminals and CI logs.
+      if (re.test(content)) hits.push(rel + ": " + kind);
     }
   }
   if (hits.length) fail("secret/PII scan found issues in shipped files:\n    " + hits.join("\n    "));

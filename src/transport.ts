@@ -26,20 +26,17 @@ export interface Transport {
 export class HttpTransport implements Transport {
   private url: string;
   private auth: string;
-  private allowAuth: boolean;
   private callId = 0;
 
   constructor(url: string, auth: string) {
     this.url = url;
     this.auth = auth;
-    // Enforce, don't just warn: never transmit the Authorization token over a
-    // plaintext connection to a non-loopback host. A misconfigured mcp.json
-    // pointing at an http:// remote would otherwise leak the credential.
-    this.allowAuth = isSecureAuthTarget(url);
-    if (auth && !this.allowAuth) {
-      console.warn(
-        "[automem] Authorization token withheld: " + url + " is not https:// or a loopback host. " +
-        "The request will be sent without credentials. Use https:// for remote AutoMem deployments."
+    // Requests carry prompts and memories as well as the token, so refuse a
+    // plaintext connection to another machine before anything is sent.
+    if (!isSecureTarget(url)) {
+      throw new Error(
+        "[automem] Refusing to connect: the server URL in mcp.json must use https://. " +
+        "Plain http:// is only allowed for localhost, 127.0.0.1 and ::1."
       );
     }
   }
@@ -60,13 +57,18 @@ export class HttpTransport implements Transport {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(this.auth && this.allowAuth ? { Authorization: this.auth } : {}),
+          ...(this.auth ? { Authorization: this.auth } : {}),
           Accept: "application/json, text/event-stream",
         },
         body: JSON.stringify(body),
         signal: controller.signal,
+        // A redirect could carry prompts and memories to another server or to plain http.
+        redirect: "manual",
       });
 
+      if (resp.status >= 300 && resp.status < 400) {
+        throw new Error("The AutoMem server answered with a redirect (HTTP " + resp.status + "). Use its final address in mcp.json.");
+      }
       if (!resp.ok) {
         const text = await resp.text().catch(function() { return ""; });
         throw new Error("MCP HTTP " + resp.status + ": " + text.slice(0, 200));
@@ -85,9 +87,9 @@ export class HttpTransport implements Transport {
   }
 }
 
-/** True if it is safe to send an Authorization header to this URL: https, or
- *  http to a loopback host. Anything else (or an unparseable URL) is unsafe. */
-function isSecureAuthTarget(url: string): boolean {
+/** True if it is safe to send requests to this URL: https, or http to a
+ *  loopback host. Anything else (or an unparseable URL) is unsafe. */
+function isSecureTarget(url: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(url);

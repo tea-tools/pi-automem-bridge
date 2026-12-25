@@ -7,7 +7,7 @@
       "local development environment",
       "active projects recent decisions"
     ],
-    "tags": ["source:pi"],
+    "tags": [],
     "tagMode": "any",
     "limit": 6,
     "maxBytes": 5000,

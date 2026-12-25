@@ -2,8 +2,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type MemoryType } from "../config";
 import { automemRecall, automemStore, automemUpdate, loadConfigAndActivate } from "../mcp-client";
-import { evaluateWritePolicy, formatCandidate, inferCategory, type MemoryCandidate } from "../write-policy";
-import { scanForSecrets } from "../secret-scan";
+import { confirmWrite, evaluateWritePolicy, formatCandidate, formatFields, impliedCategories, VALID_TYPES, type MemoryCandidate } from "../write-policy";
+import { scanDeep, scanForSecrets } from "../secret-scan";
 import { parseSearchResults } from "../recall";
 
 // ---------------------------------------------------------------------------
@@ -55,15 +55,20 @@ export function registerMemoryTools(pi: ExtensionAPI) {
       const config = loadConfigAndActivate();
       const candidate = toCandidate(params);
       const decision = evaluateWritePolicy(candidate, config);
-      const { text: similarText, matches: similarMatches } = await recallSimilarWithMatches(
-        decision.normalized.content,
-        decision.normalized.tags,
-        config,
-      ).catch(() => ({ text: "Similar recall failed.", matches: [] }));
+      // With a finding, name the kinds only: the candidate itself holds the secret.
+      const shown = decision.findings.length > 0 ? undefined : decision.normalized;
+      const reasons = [...decision.reasons, ...decision.findings.map(f => f.kind)];
+      const { text: similarText, matches: similarMatches } = decision.action === "block"
+        ? { text: "Skipped: this memory is blocked by the write policy.", matches: [] }
+        : await recallSimilarWithMatches(
+          decision.normalized.content,
+          decision.normalized.tags,
+          config,
+        ).catch(() => ({ text: "Similar recall failed.", matches: [] }));
 
       return {
-        content: [{ type: "text" as const, text: formatProposal(decision.action, decision.reasons, decision.normalized, similarText, similarMatches) }],
-        details: { action: decision.action, reasons: decision.reasons, findings: decision.findings, candidate: decision.normalized, similarMatches },
+        content: [{ type: "text" as const, text: formatProposal(decision.action, reasons, shown, similarText, similarMatches) }],
+        details: { action: decision.action, reasons: decision.reasons, findings: decision.findings, candidate: shown, similarMatches },
       };
     },
   });
@@ -84,15 +89,23 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Blocked by AutoMem write policy.\n" + decision.reasons.map((r: string) => "- " + r).join("\n"));
       }
 
-      const needsConfirmation = decision.action !== "auto";
-      if (needsConfirmation && !params.approvedByUser) {
-        if (ctx && ctx.ui && typeof ctx.ui.confirm === "function") {
-          const ok = await ctx.ui.confirm("Store AutoMem memory?", formatCandidate(decision.normalized));
-          if (!ok) {
-            return { content: [{ type: "text" as const, text: "AutoMem memory write cancelled." }], details: { cancelled: true } };
-          }
-        } else {
-          throw new Error("Confirmation required before storing this memory. Re-run with approvedByUser=true only after explicit user approval.");
+      const metadata = {
+        // An update writes the metadata as given; its source is not normalized.
+        ...((params.updateMemoryId ? candidate.metadata : decision.normalized.metadata) || {}),
+        write_policy_action: decision.action,
+        ...(params.updateMemoryId ? { updated_via: "automem_commit_memory" } : {}),
+      };
+      const shown = { ...decision.normalized, metadata };
+      // Overwriting an existing memory always needs approval, as in automem_update_memory.
+      if (decision.action !== "auto" || params.updateMemoryId) {
+        const ok = params.updateMemoryId
+          ? await confirmWrite(ctx, "Update AutoMem memory?",
+            // An update does not change the stored source.
+            formatFields({ "Memory ID": params.updateMemoryId }) + "\n" + formatCandidate({ ...shown, source: undefined }),
+            params.approvedByUser)
+          : await confirmWrite(ctx, "Store AutoMem memory?", formatCandidate(shown), params.approvedByUser);
+        if (!ok) {
+          return { content: [{ type: "text" as const, text: "AutoMem memory write cancelled." }], details: { cancelled: true } };
         }
       }
 
@@ -104,7 +117,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
           tags: decision.normalized.tags,
           importance: decision.normalized.importance,
           confidence: decision.normalized.confidence,
-          metadata: { ...(decision.normalized.metadata || {}), write_policy_action: decision.action, updated_via: "automem_commit_memory" },
+          metadata,
         });
         const text = result.content?.[0]?.text || "Memory updated.";
         return {
@@ -155,7 +168,7 @@ export function registerMemoryTools(pi: ExtensionAPI) {
           source: decision.normalized.source,
           confidence: decision.normalized.confidence,
           importance: decision.normalized.importance,
-          metadata: { ...(decision.normalized.metadata || {}), write_policy_action: decision.action },
+          metadata,
         },
       );
       const text = result.content?.[0]?.text || "Memory stored.";
@@ -184,60 +197,53 @@ export function registerMemoryTools(pi: ExtensionAPI) {
         throw new Error("Write policy mode is off. Memory updates are disabled.");
       }
 
-      const findings = [
-        ...(params.content ? scanForSecrets(params.content) : []),
-        ...(params.metadata ? scanForSecrets((() => { try { return JSON.stringify(params.metadata); } catch (_e) { return ""; } })()) : []),
-      ];
+      if (params.type !== undefined && !VALID_TYPES.has(params.type)) {
+        throw new Error("Invalid memory type. Must be one of: " + Array.from(VALID_TYPES).join(", "));
+      }
+
+      const findings = scanDeep([params.content, params.tags, params.metadata]);
       if (findings.length > 0) {
         // List only the kinds — never echo the matched fragment back into an error.
-        throw new Error("Secret/credential detected. Update blocked.\n" + findings.map((f: any) => "- " + f.kind).join("\n"));
+        throw new Error("Secret/credential detected. Update blocked.\n" + findings.map(f => "- " + f.kind).join("\n"));
       }
 
       // Enforce the security-relevant subset of the write policy on the update
       // path, mirroring the gate automem_commit_memory gets via evaluateWritePolicy:
       // content-length cap and blocked categories. (Secret/PII scan handled above;
-      // mode === "off" handled above.) Importance/type are intentionally not gated
-      // here since updates legitimately leave them unchanged.
-      const hardMax = (config.behavior && config.behavior.maxContentLength) || 2000;
-      if (typeof params.content === "string" && params.content.replace(/\s+/g, " ").trim().length > hardMax) {
+      // mode === "off" handled above.) Importance is intentionally not gated
+      // here since updates legitimately leave it unchanged.
+      const hardMax = config.behavior?.maxContentLength ?? 2000;
+      if (typeof params.content === "string" && params.content.length > hardMax) {
         throw new Error("Update blocked: content exceeds the configured hard length limit (" + hardMax + " chars).");
       }
       const blockedCats = new Set((config.writePolicy.blockedCategories || []).map((c: string) => String(c).toLowerCase().trim()));
       const updateTags = Array.isArray(params.tags) ? params.tags.map((t: string) => String(t).toLowerCase().trim()) : [];
-      // Mirror the commit path: a blocked category can come from an explicit tag OR
-      // from the category inferred from the (type, tags) pair. inferCategory checks
-      // tags first and tolerates an absent type, so compute it unconditionally —
-      // otherwise a tag-only update (e.g. tag "decision", no type) skips the check.
-      const inferredCategory = inferCategory(params.type as MemoryType, updateTags).toLowerCase().trim();
-      const effectiveCategories = [...updateTags, inferredCategory];
-      if (blockedCats.size > 0 && effectiveCategories.some((c: string) => blockedCats.has(c))) {
+      // Same rule as the commit path: tags, and every category the type and tags imply.
+      if (impliedCategories(params.type as MemoryType | undefined, updateTags).some(c => blockedCats.has(c))) {
         throw new Error("Update blocked: the update maps to a write-policy blocked category.");
       }
 
-      if (!params.approvedByUser) {
-        if (ctx && ctx.ui && typeof ctx.ui.confirm === "function") {
-          const preview = [
-            "Memory ID: " + params.memoryId,
-            params.content ? "New content: " + params.content : null,
-            params.type ? "Type: " + params.type : null,
-            params.tags ? "Tags: " + params.tags.join(", ") : null,
-          ].filter(Boolean).join("\n");
-          const ok = await ctx.ui.confirm("Update AutoMem memory?", preview);
-          if (!ok) {
-            return { content: [{ type: "text" as const, text: "AutoMem memory update cancelled." }], details: { cancelled: true } };
-          }
-        } else {
-          throw new Error("Confirmation required before updating this memory. Re-run with approvedByUser=true only after explicit user approval.");
-        }
+      const metadata = { ...(params.metadata || {}), updated_via: "automem_update_memory" };
+      const preview = formatFields({
+        "Memory ID": params.memoryId,
+        Content: params.content,
+        Type: params.type,
+        Importance: params.importance,
+        Confidence: params.confidence,
+        Tags: Array.isArray(params.tags) ? updateTags : undefined,
+        Metadata: metadata,
+      });
+      if (!await confirmWrite(ctx, "Update AutoMem memory?", preview, params.approvedByUser)) {
+        return { content: [{ type: "text" as const, text: "AutoMem memory update cancelled." }], details: { cancelled: true } };
       }
 
       const result = await automemUpdate(params.memoryId, {
         content: params.content,
         type: params.type,
-        tags: Array.isArray(params.tags) ? params.tags : undefined,
+        tags: Array.isArray(params.tags) ? updateTags : undefined,
         importance: params.importance,
         confidence: params.confidence,
-        metadata: params.metadata ? { ...params.metadata, updated_via: "automem_update_memory" } : { updated_via: "automem_update_memory" },
+        metadata,
       });
 
       const text = result.content?.[0]?.text || "Memory updated.";
@@ -275,6 +281,9 @@ async function recallSimilarWithMatches(query: string, tags: string[], config: a
   if (config.writePolicy.dedupeBeforeWrite === false) {
     return { text: "Dedupe recall disabled.", matches: [] };
   }
+  if (scanForSecrets(query).length > 0) {
+    return { text: "Duplicate check skipped: the query may contain a secret or personal data.", matches: [] };
+  }
   const result = await automemRecall(query, {
     limit: Number((config.writePolicy as any).dedupeLimit || 3),
     tags,
@@ -303,7 +312,7 @@ async function recallSimilarWithMatches(query: string, tags: string[], config: a
 function formatProposal(
   action: string,
   reasons: string[],
-  candidate: MemoryCandidate,
+  candidate: MemoryCandidate | undefined,
   similarText: string,
   similarMatches: Array<{ id: string; content: string; score?: number }>,
 ): string {
@@ -319,7 +328,7 @@ function formatProposal(
     dupeWarning,
     "",
     "## Candidate",
-    formatCandidate(candidate),
+    candidate ? formatCandidate(candidate) : "Not shown: it may contain a secret or personal data.",
     "",
     "## Similar-memory check",
     similarText.slice(0, 2000),

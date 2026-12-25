@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 1.0.2 — 2026-12-24
+
+### Fixed
+- pi now keeps your startup memories (preferences, working style, environment) for the whole session. In the `summary` (default) and `hidden` display modes, they used to reach your model with the first prompt only. Each prompt now carries them, up to `startupRecall.maxBytes` (6,000 bytes by default) plus a short heading and safety note.
+- `automem_link_memories` is now blocked when `writePolicy.mode` is `off`. It used to go through.
+- `automem_update_memory` now scans tags for secrets and personal data, not only content and metadata.
+- Plain `http://` to another machine is now refused before anything is sent. The token was already withheld, but prompts and memories still went out unencrypted. Use `https://`; `http://` still works for `localhost`, `127.0.0.1` and `::1`.
+- Servers that name their tools `automem_…` keep working after you edit `mcp.json`, and reconnect if they were offline when pi started.
+- `automem_propose_memory` no longer sends a blocked memory to AutoMem to look for similar ones, and no longer repeats a detected secret back.
+- The scan for secrets and personal data now also covers `source`, uppercase keys in tags, and credentials inside JSON or nested metadata such as `{"password": "…"}`. Two harmless tags next to each other no longer count as a credential.
+- Prompts that look like they contain a secret or personal data are no longer sent to AutoMem for automatic recall. The same goes for `dedupeQuery`, where the duplicate check is skipped.
+- Redirects are no longer followed, so prompts, memories and the token stay with the server in `mcp.json`. If yours redirects, use the final address.
+- The phrase "bearer token" no longer counts as a secret. An actual bearer token still does.
+- `automem_update_memory` refuses an unknown memory type instead of sending it on.
+- When a save, update, correction or link needs approval and pi has a UI, pi now always asks you, even if the agent says you already approved. Corrections and links used to rely on the agent's word alone. Without a UI, the agent's word still decides.
+- `automem_commit_memory` with `updateMemoryId` now needs approval, like `automem_update_memory`. In `safe-auto` mode it could overwrite a memory without asking.
+- The approval prompt shows everything that will be written, including metadata, importance, confidence and source. If the prompt would be over 8,000 characters, the write is refused instead of shown in part.
+- `blockedCategories` and `confirmCategories` also apply to every category a memory's type and tags stand for, so a different `category` or an extra tag can't get around them.
+- The length limit on `automem_update_memory` counts spaces and line breaks.
+- If your `automem.json` can't be read, isn't valid JSON or has a recall or write setting of the wrong type, or `AUTOMEM_CONFIG_PATH` points at a missing file, automatic recall, writes and links stay off until it's fixed. pi used to fall back to the defaults, which send your prompts and save some memories without asking. With no config at all, the defaults still apply.
+- An error in `mcp.json` no longer shows the file's contents or the server address, which could include a token.
+- `automem_update_memory` lowercases tags like every other write, so recall can find them.
+- Tokens wrapped in Markdown underscores, and names such as `db_password=`, are now caught.
+- Scanning a long prompt for email addresses no longer freezes pi.
+- `automem_correct_memory` links only the ID AutoMem names as the new memory, not the first ID in the reply.
+- README: setting up AutoMem for Claude or Cursor does not set up pi, so the shortcut that skipped steps is gone. The local example now uses the names `mcp-automem` reads (`AUTOMEM_API_URL`, `AUTOMEM_API_KEY`).
+- README: corrected how approval, project matching and the security checks work, and added what is sent to your server and how to turn it off. Added the minimum pi version, and update and remove commands.
+- `examples/config.advanced.json` no longer limits startup recall to memories tagged `source:pi`, which hid memories saved by other apps.
+
+### Changed
+- Links point to `tea-tools/pi-automem-bridge`.
+
 ### Security
 - **pi's vulnerable transitive dependencies cleared by the SDK bump.** `brace-expansion` 5.0.7 → 5.0.9 (GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895) and `undici` 8.5.0 → 8.9.0 (GHSA-8xcm-r25x-g524, GHSA-4cwx-7wf7-3272, GHSA-m8rv-5g2x-5cg5, GHSA-jr45-8vmc-qm54, GHSA-v3r7-h72x-cjcm), both reachable only through `@earendil-works/pi-coding-agent`. `npm audit` goes from 3 vulnerable packages (2 high, 1 moderate) covering seven advisories to **0 vulnerabilities**.
 

@@ -2,7 +2,7 @@
  * config.ts - Config loading, defaults, validation, and env-var resolution.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
@@ -191,27 +191,69 @@ function deepMerge(base: any, override: any): any {
 // Load + validate
 // ---------------------------------------------------------------------------
 
+/** The user has a config we can't use, and it may restrict recall or writes:
+ *  do neither until the config loads. */
+function defaultsWithMemoryOff(problem: string): AutoMemConfig {
+  console.error("[automem] " + problem + ". Automatic recall, memory writes and links are off until it is fixed.");
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.writePolicy.mode = "off";
+  config.startupRecall.enabled = false;
+  config.turnRecall.enabled = false;
+  return config;
+}
+
+const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const isTextList = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "string");
+
+/** Name the first setting whose type differs from its default's. "turnRecall": false
+ *  or "enabled": "false" means off, so it must not end up as on. */
+function wrongType(value: any, fallback: any, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (isObject(fallback)) {
+    if (!isObject(value)) return name;
+    return Object.keys(fallback).map(k => wrongType(value[k], fallback[k], name + "." + k)).find(Boolean);
+  }
+  const ok = Array.isArray(fallback)
+    ? isTextList(value)
+    : typeof value === typeof fallback;
+  return ok ? undefined : name;
+}
+
+function findWrongType(raw: any): string | undefined {
+  for (const section of ["startupRecall", "turnRecall", "projectDetection", "writePolicy", "behavior"] as const) {
+    const found = wrongType(raw[section], DEFAULT_CONFIG[section], section);
+    if (found) return found;
+  }
+  // The two maps default to {}, so check their entries here.
+  if (!Object.values(raw.projectDetection?.folderTags ?? {}).every(isTextList)) return "projectDetection.folderTags";
+  if (!Object.values(raw.projectDetection?.gitRepoToTag ?? {}).every(v => typeof v === "string")) return "projectDetection.gitRepoToTag";
+  if (raw.mcpServerName !== undefined && !(typeof raw.mcpServerName === "string" && raw.mcpServerName.trim())) return "mcpServerName";
+  if (raw.projectOverrides === undefined) return undefined;
+  if (!isObject(raw.projectOverrides)) return "projectOverrides";
+  return Object.values(raw.projectOverrides).map(o => wrongType(o ?? null, DEFAULT_CONFIG.turnRecall, "projectOverrides")).find(Boolean);
+}
+
 export function loadConfig(): AutoMemConfig {
   const configPath = resolveConfigPath();
 
-  if (!existsSync(configPath)) {
-    console.log("[automem] no config at " + configPath + ", using defaults");
-    return structuredClone(DEFAULT_CONFIG);
-  }
-
   let raw: any;
   try {
-    const text = readFileSync(configPath, "utf8");
-    raw = JSON.parse(text);
-  } catch (err) {
-    console.error("[automem] failed to read/parse config: " + err);
-    return structuredClone(DEFAULT_CONFIG);
+    raw = JSON.parse(readFileSync(configPath, "utf8"));
+  } catch (err: any) {
+    if (err?.code === "ENOENT" && !process.env.AUTOMEM_CONFIG_PATH) {
+      console.log("[automem] no config at " + configPath + ", using defaults");
+      return structuredClone(DEFAULT_CONFIG);
+    }
+    // JSON.parse errors quote the file, so name the problem without the text.
+    return defaultsWithMemoryOff("could not " + (err?.code ? "read" : "parse") + " config at " + configPath + (err?.code ? " (" + err.code + ")" : ""));
   }
 
-  if (typeof raw !== "object" || raw === null) {
-    console.error("[automem] config root must be an object, using defaults");
-    return structuredClone(DEFAULT_CONFIG);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return defaultsWithMemoryOff("config at " + configPath + " must be a JSON object");
   }
+  const problem = findWrongType(raw);
+  if (problem) return defaultsWithMemoryOff(problem + " in " + configPath + " has the wrong type");
 
   // Merge onto a fresh clone so non-overridden nested objects are never aliased
   // to (or mutated in) the shared DEFAULT_CONFIG singleton by the clamps below.

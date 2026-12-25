@@ -219,6 +219,12 @@ import { registerRelationshipTools } from "../src/tools/relationship-tools";
 // ---------------------------------------------------------------------------
 
 (async () => {
+  // Use a known config, not the developer's own: mode "off" would fail these first.
+  const configPath = join(mkdtempSync(join(tmpdir(), "automem-gate-test-")), "automem.json");
+  writeFileSync(configPath, "{}", "utf8");
+  const oldEnv = process.env.AUTOMEM_CONFIG_PATH;
+  process.env.AUTOMEM_CONFIG_PATH = configPath;
+
   // Collect tools registered by registerRelationshipTools
   const tools: Record<string, any> = {};
   registerRelationshipTools({
@@ -255,15 +261,11 @@ import { registerRelationshipTools } from "../src/tools/relationship-tools";
     /Blocked by AutoMem write policy/,
     "correct_memory throws when write policy blocks",
   );
+
+  if (oldEnv === undefined) delete process.env.AUTOMEM_CONFIG_PATH;
+  else process.env.AUTOMEM_CONFIG_PATH = oldEnv;
 })().catch(e => { console.error(e); process.exit(1); });
 
-// UUID extraction regex — replicated from relationship-tools.ts
-{
-  const storeResponseWithUuid = "Memory stored. ID: 550e8400-e29b-41d4-a716-446655440000. Content saved.";
-  const match = storeResponseWithUuid.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-  assert.ok(match !== null, "UUID extraction regex finds a UUID in store response text");
-  assert.equal(match![0], "550e8400-e29b-41d4-a716-446655440000", "UUID extraction returns the correct UUID");
-}
 
 {
   const noUuidResponse = "Memory stored successfully.";
