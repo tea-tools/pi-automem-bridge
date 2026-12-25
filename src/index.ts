@@ -149,7 +149,7 @@ export default function (pi: ExtensionAPI) {
       // A retry that fails again must not replace what an earlier try found.
       if (result.failed && startupResult.text) return;
       startupResult = result;
-      if (startupResult.count > 0 && config.startupRecall.showStatus) {
+      if (startupResult.text && config.startupRecall.showStatus) {
         ctx.ui.notify("AutoMem: recalled " + startupResult.count + " memories at startup", "info");
       }
     } catch (err) {

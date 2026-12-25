@@ -1369,10 +1369,9 @@ await check("P45 startup memories don't leak into the next session", async () =>
 });
 
 await check("P46 memories that don't fit the size limit aren't announced", async () => {
-  const s = await startSession({ startupRecall: { showStatus: false, maxBytes: 0 }, turnRecall: { maxBytes: 0 } }, () => undefined);
-  s.notices.length = 0;
+  const s = await startSession({ startupRecall: { maxBytes: 0 }, turnRecall: { maxBytes: 0 } }, () => undefined);
   assert.deepEqual(await s.send("one"), {});
-  assert.deepEqual(s.notices, []);
+  assert.deepEqual(s.notices.filter(n => n.includes("recalled")), []);
 });
 
 console.log("Review-fix regression tests passed:");
