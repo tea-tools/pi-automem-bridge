@@ -1265,6 +1265,106 @@ await check("P39 credential names are matched by their last word, quickly", asyn
   assert.ok(Date.now() - start < 500, "took " + (Date.now() - start) + "ms");
 });
 
+// Startup memories must stay with pi for the whole session. pi hands every
+// prompt a fresh base system prompt, so adding them once loses them.
+const foundOne = (text: string) => ({ content: [{ type: "text", text: "Found 1 memories:\n\n1. " + text + " [t] score=0.9\nID: " + text.replace(/\s/g, "-") + "\n" }] });
+async function startSession(config: any, recall: (args: any) => any) {
+  const STARTUP = DEFAULT_CONFIG.startupRecall.queries[0];
+  const handlers: Record<string, any> = {};
+  const notices: string[] = [];
+  reset((tool, args) => {
+    if (tool === "tools/list") return { tools: [{ name: "check_database_health" }, { name: "recall_memory" }] };
+    if (tool === "check_database_health") return { content: [{ type: "text", text: '{"memory_count":7}' }] };
+    return recall(args) ?? foundOne(args.query === STARTUP ? "likes tea" : "turn fact");
+  });
+  automemExtension({ on(name: string, h: any) { handlers[name] = h; }, registerCommand() {}, registerTool() {} } as any);
+  const ctx = { cwd: home, ui: { notify(m: string) { notices.push(m); }, theme: { fg: (_: string, t: string) => t }, setStatus() {} } };
+  const file = join(home, ".pi", "agent", "startup-session.json");
+  const start = async (cfg: any) => {
+    writeFileSync(file, JSON.stringify(cfg), "utf8");
+    process.env.AUTOMEM_CONFIG_PATH = file;
+    try { await handlers.session_start({}, ctx); } finally { delete process.env.AUTOMEM_CONFIG_PATH; }
+  };
+  await start(config);
+  return {
+    notices, start,
+    send: (prompt: string) => handlers.before_agent_start({ prompt, systemPrompt: "BASE + other extension" }, ctx),
+    stop: () => handlers.session_shutdown({}, ctx),
+    searches: () => calls.filter(c => c.tool === "recall_memory"),
+  };
+}
+const times = (text: string | undefined, part: string) => (text ?? "").split(part).length - 1;
+const quiet = { startupRecall: { showStatus: false } };
+
+await check("P40 summary: every prompt carries the startup memories, from one search", async () => {
+  const s = await startSession(quiet, () => undefined);
+  s.notices.length = 0;
+  for (const prompt of ["one", "two", "three"]) {
+    const r = await s.send(prompt);
+    assert.ok(r.systemPrompt.startsWith("BASE + other extension"));
+    assert.equal(times(r.systemPrompt, "likes tea"), 1, prompt);
+    assert.equal(times(r.systemPrompt, "turn fact"), 1, prompt);
+  }
+  assert.equal(s.searches().length, 4, "one startup search, one per prompt");
+  assert.deepEqual(s.notices, ["AutoMem recalled: startup 1, turn 1", "AutoMem recalled: turn 1", "AutoMem recalled: turn 1"]);
+});
+
+await check("P41 hidden: later prompts carry the startup memories, with no notice", async () => {
+  const s = await startSession({ ...quiet, behavior: { displayRecall: "hidden" } }, () => undefined);
+  s.notices.length = 0;
+  await s.send("one");
+  assert.equal(times((await s.send("two")).systemPrompt, "likes tea"), 1);
+  assert.deepEqual(s.notices, []);
+});
+
+await check("P42 startup memories don't depend on the search for the prompt", async () => {
+  let turn: any;
+  const s = await startSession(quiet, a => a.query === DEFAULT_CONFIG.startupRecall.queries[0] ? undefined : turn);
+  s.notices.length = 0;
+  const image = await s.send("");
+  assert.equal(times(image?.systemPrompt, "likes tea"), 1, "image only, first prompt");
+  assert.equal(times((await s.send(fakeGithub))?.systemPrompt, "likes tea"), 1, "prompt with a secret");
+  assert.equal(s.searches().length, 1, "neither prompt was searched for");
+  turn = { content: [{ type: "text", text: "Found 0 memories:" }] };
+  assert.equal(times((await s.send("nothing found"))?.systemPrompt, "likes tea"), 1, "nothing found");
+  turn = { content: [{ type: "text", text: "down" }], isError: true };
+  assert.equal(times((await s.send("search fails"))?.systemPrompt, "likes tea"), 1, "search fails");
+  assert.deepEqual(s.notices, ["AutoMem recalled: startup 1"], "no notice when nothing is new");
+});
+
+await check("P43 full: shown in chat once, given to pi with every prompt", async () => {
+  const s = await startSession({ ...quiet, behavior: { displayRecall: "full" } }, () => undefined);
+  const first = await s.send("one");
+  const second = await s.send("two");
+  assert.deepEqual([times(first.message.content, "likes tea"), times(second.message.content, "likes tea")], [1, 0]);
+  assert.deepEqual([first, second].map(r => times(r.systemPrompt, "likes tea")), [1, 1]);
+  assert.deepEqual([first, second].map(r => times(r.systemPrompt, "turn fact")), [0, 0], "turn memories stay in the message");
+  assert.equal((await s.send(""))?.message, undefined, "no empty message");
+});
+
+await check("P44 a failed startup retry keeps what was already found", async () => {
+  const fail = { content: [{ type: "text", text: "down" }], isError: true };
+  let round = 0;
+  const s = await startSession({ startupRecall: { queries: ["a", "b"] }, turnRecall: { enabled: false } }, args => {
+    if (args.query === "a") round++;
+    const found = round === 1 ? args.query === "a" : round === 2 ? args.query === "b" : true;
+    return found ? foundOne("found " + args.query + round) : fail;
+  });
+  const failedRetry = await s.send("one");
+  assert.deepEqual([times(failedRetry.systemPrompt, "found a1"), times(failedRetry.systemPrompt, "found b2")], [1, 0]);
+  assert.equal(s.notices.filter(n => n.includes("at startup")).length, 1, "the failed retry isn't announced");
+  const recovered = await s.send("two");
+  assert.deepEqual([times(recovered.systemPrompt, "found a3"), times(recovered.systemPrompt, "found b3")], [1, 1]);
+});
+
+await check("P45 startup memories don't leak into the next session", async () => {
+  const s = await startSession(quiet, () => undefined);
+  await s.send("one");
+  await s.stop();
+  await s.start({ startupRecall: { enabled: false }, turnRecall: { enabled: false } });
+  assert.deepEqual(await s.send("two"), {});
+});
+
 console.log("Review-fix regression tests passed:");
 console.log("- #1 mcpCall surfaces tool-level isError (health reports unhealthy)");
 console.log("- #2 turn recall filters by lowercased project tag");

@@ -57,7 +57,7 @@ Plenty of agents can store a memory. Far fewer look one up when it counts, or ch
 
 Once installed, the bridge connects to AutoMem over whichever transport your `mcp.json` declares — a remote HTTP endpoint or a local subprocess — then hooks into pi's session lifecycle:
 
-- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, and runs your startup recall queries. pi gets the results along with your first prompt.
+- **At session start** it connects to your AutoMem endpoint (or spawns the local subprocess), discovers available tools, and runs your startup recall queries. pi gets the results with every prompt in the session.
 - **With each prompt** it searches AutoMem using your prompt and any project it detects, and gives pi as many of the results as fit the size limit.
 - **When the agent writes a memory** it is tidied, scanned for secrets, and checked against your write policy. pi asks you if the policy says so, then the memory is compared with existing ones and saved.
 - **Relationship tools** let the agent link memories or record corrections with provenance, building a connected graph over time.
@@ -380,7 +380,7 @@ Config file: `~/.pi/agent/automem.json`. Two environment variables override it w
 | Section | Purpose |
 |---|---|
 | `mcpServerName` | Which server in `mcp.json` to use (default: `"automem"`) |
-| `startupRecall` | Queries, tags, limits, byte budget, and timeout for session-start recall |
+| `startupRecall` | Queries, tags, limits, byte budget, and timeout for session-start recall. The results go to your model with every prompt, so a larger `maxBytes` (default `6000`) uses more tokens |
 | `turnRecall` | Per-prompt recall: limits, memory types, relation/entity expansion, and timeout |
 | `projectDetection` | Map git repos and folder names to project tags for scoped recall |
 | `projectOverrides` | Per-project overrides for turn recall limits and filters |
@@ -405,7 +405,7 @@ Then restart pi. The connection and health check still run; to stop everything, 
 
 ### Recall display (`behavior.displayRecall`)
 
-Controls how much of the recalled context shows in chat. The model receives the recalled content in every mode — `hidden` and `summary` inject it into the system prompt; `full` surfaces it as a visible recall message in the conversation instead.
+Controls how much of the recalled context shows in chat. The model receives the recalled content in every mode — `hidden` and `summary` inject it into the system prompt. `full` shows it as a message in the conversation; the startup memories appear there once and also stay in the system prompt.
 
 | Mode | Behavior |
 |---|---|

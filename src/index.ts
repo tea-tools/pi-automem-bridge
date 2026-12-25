@@ -17,13 +17,15 @@ import { registerRecallCommand } from "./commands/recall";
 import { registerMemoryTools } from "./tools/memory-tools";
 import { registerRelationshipTools } from "./tools/relationship-tools";
 
+const NO_RECALL: RecallResult = { text: "", count: 0, truncated: false };
+
 export default function (pi: ExtensionAPI) {
   let config = loadConfigAndActivate();
   let autoMemHealthy = false;
   let autoMemCount: number | undefined;
-  let startupInjected = false;
+  let startupShown = false;
   let startupRecallAttempted = false;
-  let startupResult: RecallResult = { text: "", count: 0, truncated: false };
+  let startupResult = NO_RECALL;
 
   // Register commands and write tools
   registerStatusCommand(pi);
@@ -59,60 +61,41 @@ export default function (pi: ExtensionAPI) {
     }
 
     const prompt = event.prompt || "";
-    if (!prompt.trim()) return;
-
     const project = detectProject(ctx.cwd, prompt, config);
 
-    let turnResult;
-    try {
-      turnResult = await turnRecall(prompt, project, config);
-    } catch (err) {
-      console.warn("[automem] turn recall failed: " + err);
-      return;
+    let turnResult = NO_RECALL;
+    if (prompt.trim()) {
+      try {
+        turnResult = await turnRecall(prompt, project, config);
+      } catch (err) {
+        console.warn("[automem] turn recall failed: " + err);
+      }
     }
 
-    const startupForInjection = startupInjected
-      ? { text: "", count: 0, truncated: false }
-      : startupResult;
-
-    if (turnResult.count === 0 && !startupForInjection.text) return;
-
-    const injection = buildContextMessage(
-      startupForInjection,
-      { text: turnResult.text, count: turnResult.count, truncated: turnResult.truncated },
-      project,
-    );
-
-    if (!injection) return;
-
-    if (startupForInjection.text) startupInjected = true;
+    const newStartup = startupShown ? NO_RECALL : startupResult;
+    if (newStartup.text) startupShown = true;
 
     const displayRecall = config.behavior.displayRecall || "summary";
     const displayFull = displayRecall === "full";
 
-    if (displayRecall === "summary") {
+    if (displayRecall === "summary" && (newStartup.count > 0 || turnResult.count > 0)) {
       const parts: string[] = [];
-      if (startupForInjection.count > 0) parts.push("startup " + startupForInjection.count);
+      if (newStartup.count > 0) parts.push("startup " + newStartup.count);
       if (turnResult.count > 0) parts.push("turn " + turnResult.count);
       const projectPart = project.projectLabel ? " [" + project.projectLabel + "]" : "";
       ctx.ui.notify("AutoMem recalled" + projectPart + ": " + parts.join(", "), "info");
     }
 
-    if (displayFull) {
-      return {
-        message: {
-          customType: "automem-recall",
-          content: injection.message,
-          display: true,
-        },
-      };
-    }
+    // pi starts every prompt from its own base system prompt, so the startup
+    // memories have to be added each time or they are gone after the first one.
+    // Turn memories go there too unless they are shown in chat: `display: false`
+    // hides a message from the TUI, but API transcripts can still expose it.
+    const hidden = buildContextMessage(startupResult, displayFull ? NO_RECALL : turnResult, project);
+    const shown = displayFull ? buildContextMessage(newStartup, turnResult, project) : null;
 
-    // Hidden/summary mode: inject into the per-turn system prompt instead of
-    // returning a session message. `display: false` hides from the TUI, but API
-    // transcripts can still expose message injections as large context blocks.
     return {
-      systemPrompt: (event.systemPrompt || "") + "\n\n" + injection.message,
+      ...(hidden && { systemPrompt: (event.systemPrompt || "") + "\n\n" + hidden.message }),
+      ...(shown && { message: { customType: "automem-recall", content: shown.message, display: true } }),
     };
   });
 
@@ -121,9 +104,9 @@ export default function (pi: ExtensionAPI) {
     await shutdownAllTransports();
     autoMemHealthy = false;
     autoMemCount = undefined;
-    startupInjected = false;
+    startupShown = false;
     startupRecallAttempted = false;
-    startupResult = { text: "", count: 0, truncated: false };
+    startupResult = NO_RECALL;
   });
 
   async function refreshAutoMemHealth(ctx: any, recoveringFromOffline: boolean): Promise<boolean> {
@@ -161,8 +144,11 @@ export default function (pi: ExtensionAPI) {
   async function runStartupRecall(ctx: any): Promise<void> {
     startupRecallAttempted = true;
     try {
-      startupResult = await startupRecall(config);
-      startupRecallAttempted = startupResult.failed !== true;
+      const result = await startupRecall(config);
+      startupRecallAttempted = result.failed !== true;
+      // A retry that fails again must not replace what an earlier try found.
+      if (result.failed && startupResult.text) return;
+      startupResult = result;
       if (startupResult.count > 0 && config.startupRecall.showStatus) {
         ctx.ui.notify("AutoMem: recalled " + startupResult.count + " memories at startup", "info");
       }

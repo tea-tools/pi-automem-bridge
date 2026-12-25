@@ -5,6 +5,7 @@
 ## 1.0.2 — 2026-12-24
 
 ### Fixed
+- pi now keeps your startup memories (preferences, working style, environment) for the whole session. They used to reach your model with the first prompt only. This adds up to `startupRecall.maxBytes` (6,000 bytes by default) to each prompt.
 - `automem_link_memories` is now blocked when `writePolicy.mode` is `off`. It used to go through.
 - `automem_update_memory` now scans tags for secrets and personal data, not only content and metadata.
 - Plain `http://` to another machine is now refused before anything is sent. The token was already withheld, but prompts and memories still went out unencrypted. Use `https://`; `http://` still works for `localhost`, `127.0.0.1` and `::1`.
