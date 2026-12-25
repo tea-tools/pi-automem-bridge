@@ -29,7 +29,7 @@ You need pi 0.78.0 or newer and an AutoMem server (see [Before you begin](#befor
 Install the pi-automem-bridge extension for me. Read the README at https://github.com/tea-tools/pi-automem-bridge and follow its "Before you begin" and Setup sections.
 
 - Before installing, tell me what the extension sends, and where.
-- Ask me whether I connect to AutoMem by web address (it ends in /mcp, with nothing after it) or through a local process (it needs the AutoMem server's own address).
+- Ask me whether I connect to AutoMem by web address (like https://your-server/mcp, with no @ sign and nothing after /mcp) or through a local process (it needs the AutoMem server's own address).
 - Never ask for my token, and don't read or print it. If my server needs one, show me how to store it myself without leaving it in my shell history, and ask before replacing one that's already stored.
 - If I already have an mcp.json, keep my other servers, don't print any secrets in it, and ask before changing an automem entry.
 - If I use a token, write ${AUTOMEM_TOKEN} in mcp.json exactly like that, not the real token.
